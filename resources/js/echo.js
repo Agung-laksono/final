@@ -32,10 +32,5 @@ if (window.PUSHER_CONFIG && window.PUSHER_CONFIG.key) {
         });
 } else {
     console.warn("VITE_PUSHER_KEY is missing in .env. Real-time updates are disabled.");
-    window.Echo = {
-        channel: () => ({ listen: () => ({}), stopListening: () => ({}) }),
-        private: () => ({ listen: () => ({}), stopListening: () => ({}) }),
-        leaveChannel: () => ({}),
-        leave: () => ({}),
-    };
+    window.Echo = undefined;
 }

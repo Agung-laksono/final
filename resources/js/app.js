@@ -525,14 +525,16 @@ window.imageCropperData = (wireModel = 'image', nameModel = null, cropperId = nu
 import './echo';
 
 // Mendengarkan pembaruan inventaris melalui Pusher dan memicu Livewire
-window.Echo.channel('inventory')
-    .listen('InventoryUpdated', (event) => {
-        console.log('Pusher received InventoryUpdated:', event);
-        if (window.Livewire) {
-            window.Livewire.dispatch('item-updated');
-            window.Livewire.dispatch('addLog', { msg: event.message });
-        }
-    });
+if (window.Echo) {
+    window.Echo.channel('inventory')
+        .listen('InventoryUpdated', (event) => {
+            console.log('Pusher received InventoryUpdated:', event);
+            if (window.Livewire) {
+                window.Livewire.dispatch('item-updated');
+                window.Livewire.dispatch('addLog', { msg: event.message });
+            }
+        });
+}
 
 // PWA Service Worker Registration
 if ('serviceWorker' in navigator) {
