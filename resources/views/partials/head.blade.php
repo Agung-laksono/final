@@ -35,12 +35,11 @@
 
 @if($appIconUrl)
     <link rel="icon" href="{{ $appIconUrl }}">
-    <link rel="apple-touch-icon" href="{{ $appIconUrl }}">
 @else
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 @endif
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
 <!-- PWA Meta Tags -->
 <link rel="manifest" href="{{ route('pwa.manifest') }}" crossorigin="use-credentials">
@@ -81,7 +80,7 @@
 </style>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Inventory">
+<meta name="apple-mobile-web-app-title" content="{{ $appName }}">
 
 @fonts
 
@@ -141,8 +140,9 @@
     // Tunggu sampai service worker terdaftar, baru init Beams
     async function initBeams() {
         try {
-            // Daftarkan service worker kita (yang sudah include Beams importScripts)
-            const swReg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+            // Gunakan service worker yang sudah terdaftar atau daftarkan jika belum ada
+            const swReg = (await navigator.serviceWorker.getRegistration('/'))
+                || (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
             await navigator.serviceWorker.ready;
 
             // Inisialisasi Beams HANYA dengan service worker yang sudah terdaftar

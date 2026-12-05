@@ -25,16 +25,7 @@ Route::get('/manifest.json', function () {
     $get = fn($key, $default) => \App\Models\Setting::get($key, $default);
 
     $iconPath = $get('pwa_icon', null);
-    $iconUrl  = $iconPath ? asset('storage/' . $iconPath) : asset('apple-touch-icon.png');
-    
-    $extension = $iconPath ? pathinfo($iconPath, PATHINFO_EXTENSION) : 'png';
-    $mimeType = match(strtolower($extension)) {
-        'jpg', 'jpeg' => 'image/jpeg',
-        'webp' => 'image/webp',
-        'svg'  => 'image/svg+xml',
-        'ico'  => 'image/x-icon',
-        default => 'image/png',
-    };
+    $bgColor  = $get('pwa_theme_color_light', '#ffffff') ?: '#ffffff';
 
     $manifest = [
         'name'             => $get('pwa_name', 'Inventory System'),
@@ -43,20 +34,18 @@ Route::get('/manifest.json', function () {
         'id'               => '/',
         'start_url'        => '/',
         'scope'            => '/',
-        'display'          => 'fullscreen',
-        'display_override' => ['window-controls-overlay', 'fullscreen', 'standalone', 'minimal-ui'],
-        'background_color' => $get('pwa_theme_color_light', '#ffffff'),
-        'theme_color'      => $get('pwa_theme_color_light', '#ffffff'),
+        'display'          => 'standalone',
+        'display_override' => ['window-controls-overlay', 'standalone', 'minimal-ui'],
+        'background_color' => $bgColor,
+        'theme_color'      => $bgColor,
         'orientation'      => 'any',
-        'icons'            => [
-            ['src' => $iconUrl, 'sizes' => '192x192', 'type' => $mimeType, 'purpose' => 'any maskable'],
-            ['src' => $iconUrl, 'sizes' => '512x512', 'type' => $mimeType, 'purpose' => 'any maskable'],
-            ['src' => $iconUrl, 'sizes' => 'any', 'type' => $mimeType],
-        ],
+        'icons'            => \App\Services\PwaIconService::manifestIcons($iconPath, $bgColor),
     ];
 
-    return response()->json($manifest)->header('Content-Type', 'application/manifest+json');
-})->name('pwa.manifest');
+    return response()->json($manifest)
+        ->header('Content-Type', 'application/manifest+json; charset=UTF-8')
+        ->header('Cache-Control', 'public, max-age=3600');
+})->withoutMiddleware([\App\Http\Middleware\TrackUserActivity::class])->name('pwa.manifest');
 
 // Dynamic / fallback robots.txt handler
 Route::get('/robots.txt', function () {

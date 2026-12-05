@@ -61,17 +61,30 @@ new class extends Component {
             $filename    = 'pwa/icon_' . uniqid() . '.webp';
             Storage::disk('public')->put($filename, $imageData);
 
-            // Timpa icon bawaan sistem agar notifikasi & favicon ikut terganti
-            if (file_exists(public_path('apple-touch-icon.png'))) {
-                file_put_contents(public_path('apple-touch-icon.png'), $imageData);
-            }
-            if (file_exists(public_path('favicon.ico'))) {
-                file_put_contents(public_path('favicon.ico'), $imageData);
-            }
+            // Generate valid 192x192, 512x512, maskable 512x512 PNGs & 180x180 apple-touch-icon.png
+            \App\Services\PwaIconService::generatePngSet(
+                $imageData,
+                Storage::disk('public')->path('pwa'),
+                $this->theme_color_light
+            );
+            \App\Services\PwaIconService::generateAppleTouchIcon(
+                $imageData,
+                public_path('apple-touch-icon.png'),
+                $this->theme_color_light
+            );
 
             Setting::updateOrCreate(['key' => 'pwa_icon'], ['value' => $filename]);
             $this->currentIcon = $filename;
             $this->app_icon = null;
+        } elseif ($this->currentIcon && Storage::disk('public')->exists($this->currentIcon)) {
+            $existingData = Storage::disk('public')->get($this->currentIcon);
+            if ($existingData) {
+                \App\Services\PwaIconService::generatePngSet(
+                    $existingData,
+                    Storage::disk('public')->path('pwa'),
+                    $this->theme_color_light
+                );
+            }
         }
 
         \Illuminate\Support\Facades\Cache::forget('setting_pwa_theme_colors');

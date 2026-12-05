@@ -28,12 +28,22 @@
 
     @if($appIconUrl)
         <link rel="icon" href="{{ $appIconUrl }}">
-        <link rel="apple-touch-icon" href="{{ $appIconUrl }}">
     @else
         <link rel="icon" href="/favicon.ico" sizes="any">
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-        <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     @endif
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+    @php
+        $pwaShortName = \App\Models\Setting::get('pwa_short_name', config('app.name', 'Inventory'));
+        $pwaThemeLight = \App\Models\Setting::get('pwa_theme_color_light', '#ffffff') ?: '#ffffff';
+    @endphp
+    <!-- PWA Meta Tags -->
+    <link rel="manifest" href="{{ route('pwa.manifest') }}" crossorigin="use-credentials">
+    <meta name="theme-color" content="{{ $pwaThemeLight }}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="{{ $pwaShortName }}">
 
     <!-- Memuat Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -285,6 +295,16 @@
             event.stopImmediatePropagation();
             history.pushState(null, null, window.location.href);
         }, true);
+    </script>
+    <!-- PWA Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+                    console.warn('[SW] Registration failed:', err);
+                });
+            });
+        }
     </script>
 </body>
 </html>

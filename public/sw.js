@@ -5,19 +5,24 @@ try {
     console.warn('[SW] Pusher Beams diblokir atau gagal dimuat:', e);
 }
 
-const CACHE_NAME = 'inventory-pwa-cache-v1793462208904';
-const urlsToCache = [
-    '/',
+const CACHE_NAME = 'inventory-pwa-cache-v1796430405034';
+const OFFLINE_URL = '/offline.html';
+const PRECACHE_URLS = [
+    OFFLINE_URL,
     '/manifest.json',
+    '/icons/icon-192x192.png',
+    '/icons/icon-512x512.png',
 ];
 
-// Install event - cache minimal URLs
+// Install event - cache offline fallback and essential PWA assets
 self.addEventListener('install', event => {
     event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then(cache => {
-                return cache.addAll(urlsToCache);
-            })
+        caches.open(CACHE_NAME).then(async cache => {
+            await cache.add(OFFLINE_URL);
+            await Promise.allSettled(
+                PRECACHE_URLS.filter(url => url !== OFFLINE_URL).map(url => cache.add(url))
+            );
+        })
     );
     self.skipWaiting(); // Activate worker immediately
 });
@@ -38,16 +43,38 @@ self.addEventListener('activate', event => {
     self.clients.claim();
 });
 
-// Fetch event - network-first strategy for dynamic content
+// Fetch event - network-first with guaranteed valid Response fallback
 self.addEventListener('fetch', event => {
-    // Only intercept GET requests
     if (event.request.method !== 'GET') {
         return;
     }
 
+    const requestUrl = new URL(event.request.url);
+    if (requestUrl.origin !== self.location.origin) {
+        return;
+    }
+
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            fetch(event.request).catch(async () => {
+                const cachedPage = await caches.match(event.request);
+                if (cachedPage) {
+                    return cachedPage;
+                }
+                const offlinePage = await caches.match(OFFLINE_URL);
+                return offlinePage || new Response('Offline', {
+                    status: 503,
+                    headers: { 'Content-Type': 'text/plain; charset=UTF-8' },
+                });
+            })
+        );
+        return;
+    }
+
     event.respondWith(
-        fetch(event.request).catch(() => {
-            return caches.match(event.request);
+        fetch(event.request).catch(async () => {
+            const cached = await caches.match(event.request);
+            return cached || Response.error();
         })
     );
 });
