@@ -252,7 +252,7 @@ on(['open-detail-modal' => function ($orderId) {
     if (!$order) return;
     
     $isOwn = $order->created_by === auth()->id();
-    $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Gudang', 'Shipping', 'Finance']);
+    $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment', 'Kepala Finance', 'Staf Finance']);
     if (!$isOwn && !$isManagerial) {
         \Flux::toast('Anda tidak memiliki akses untuk melihat detail pesanan ini.', 'danger');
         return;
@@ -304,7 +304,7 @@ $getStatusBadge = function ($status) {
         @if($order)
             @php
                 // Tim gudang biasa (tanpa role manajerial) tidak boleh melihat harga
-                $canViewPrices = !(auth()->user()->hasRole('Gudang') && !auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales']));
+                $canViewPrices = !(auth()->user()->hasAnyRole(['Kepala Gudang', 'Staf Gudang', 'Staf Gudang PPIC', 'Staf Gudang Fulfillment']) && !auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales', 'Staf Sales']));
             @endphp
             
             {{-- Header: SO Number + Status + Date --}}

@@ -20,10 +20,17 @@ $getPermissionDescriptions = function () {
     return [
         // SALES MODULE
         'sales.dashboard.view' => 'Membuka Halaman Dashboard Penjualan & Analytics Omzet',
+        'sales.quotation.view' => 'Melihat Daftar Penawaran Harga (Quotation)',
+        'sales.quotation.create' => 'Menampilkan Tombol \'+ Buat Penawaran Baru\'',
+        'sales.quotation.update' => 'Mengubah Draft Penawaran Harga (Quotation)',
+        'sales.quotation.delete' => 'Menghapus Penawaran Harga (Quotation)',
         'sales.order.view' => 'Melihat Kartu Kanban SO, Tabel SO, serta Tombol \'Preview Print Faktur / Cetak SO\'',
         'sales.order.create' => 'Menampilkan Tombol \'+ Buat Sales Order Baru\' di Kanban & Navbar',
         'sales.order.update' => 'Menampilkan Tombol \'Edit Pesanan / Ubah Item Sales Order\'',
         'sales.order.delete' => 'Menampilkan Tombol \'Batalkan / Hapus Sales Order\'',
+        'sales.order.complete' => '★ Tombol Selesaikan & Arsipkan SO: Menandai pesanan Sampai menjadi Selesai dan mengarsipkan SO',
+        'sales.return.view' => 'Melihat Daftar Retur Penjualan',
+        'sales.return.create' => 'Membuat / Mengelola Retur Penjualan',
         'sales.approve.update' => '★ Tombol Ikon Persetujuan (ACC): Menampilkan tombol icon centang di kartu Kanban SO (kolom Pending Approval) untuk ACC pesanan ke gudang',
         'sales.payment.create' => '★ Tombol Ikon Pembayaran: Menampilkan tombol icon uang (Banknotes) di footer kartu Kanban SO untuk upload bukti bayar/DP',
         'sales.payment.validate' => '★ Tombol Validasi Uang Masuk: Menampilkan tombol verifikasi pembayaran di modal pembayaran (Wewenang Finance)',
@@ -43,6 +50,7 @@ $getPermissionDescriptions = function () {
         'inventory.production.fulfillment' => '★ Tombol Pemenuhan Bahan: Membuka menu & tombol \'Alokasi / Pemenuhan Bahan Baku Produksi\' di Gudang',
         'inventory.dispatch.view' => 'Melihat Sub-menu & Tombol \'Alokasi Kedatangan / Penerimaan Barang Masuk\'',
         'inventory.receipt.view' => 'Melihat Sub-menu & Tombol \'Penerimaan Barang Supplier\'',
+        'inventory.stock.create' => '★ Tombol Simpan QC & Alokasi Stok: Menyimpan hasil QC penerimaan fisik dan alokasi stok masuk ke gudang',
         'inventory.warehouse.view' => 'Melihat Daftar Lokasi & Ruang Gudang',
         'inventory.warehouse.create' => 'Menampilkan Tombol \'+ Tambah Gudang Baru\'',
         'inventory.warehouse.update' => 'Menampilkan Tombol \'Edit Gudang / Kapasitas\'',
@@ -81,6 +89,8 @@ $getPermissionDescriptions = function () {
         'purchase.vendor.create' => 'Menampilkan Tombol \'+ Tambah Vendor Baru\'',
         'purchase.vendor.update' => 'Menampilkan Tombol \'Edit Vendor\'',
         'purchase.vendor.delete' => 'Menampilkan Tombol \'Hapus Vendor\'',
+        'purchase.return.view' => 'Melihat Daftar Retur Pembelian',
+        'purchase.return.create' => 'Membuat / Mengelola Retur Pembelian',
 
         // FINANCE MODULE
         'finance.dashboard.view' => 'Membuka Dashboard Keuangan & Laporan Arus Kas',

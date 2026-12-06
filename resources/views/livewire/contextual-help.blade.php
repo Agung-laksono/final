@@ -35,7 +35,7 @@ $toggleHelp = function () {
         $this->show = true;
     } else {
         // Jika tidak ada post, periksa apakah user bisa buat
-        if (auth()->user()->can('cms.post.create') || auth()->user()->hasRole('Super Admin')) {
+        if (auth()->user()->can('cms.posts.create') || auth()->user()->hasRole('Super Admin')) {
             $this->redirect(route('cms.posts.create', ['slug' => $this->expectedSlug, 'title' => 'Panduan: ' . ucwords(str_replace(['.', '-'], ' ', $this->currentRoute))]), navigate: true);
         } else {
             \Flux::toast('Panduan untuk halaman ini belum tersedia.', variant: 'warning');
@@ -73,7 +73,7 @@ $toggleHelp = function () {
                         <flux:icon.question-mark-circle class="w-4 h-4" />
                     </flux:button>
                 @else
-                    @if(auth()->user()->can('cms.post.create') || auth()->user()->hasRole('Super Admin'))
+                    @if(auth()->user()->can('cms.posts.create') || auth()->user()->hasRole('Super Admin'))
                         <flux:button wire:click="toggleHelp" variant="subtle" class="!rounded-br-xl !rounded-tr-none !rounded-tl-none !rounded-bl-none !w-8 !h-8 !p-0 shadow-sm opacity-50 hover:opacity-100 transition-all border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800" tooltip="Buat Panduan Halaman Ini">
                             <flux:icon.question-mark-circle class="w-4 h-4 text-zinc-400 dark:text-zinc-500 hover:text-indigo-500" />
                         </flux:button>

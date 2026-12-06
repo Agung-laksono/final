@@ -311,7 +311,9 @@ new class extends Component {
             }
         } else {
             // Automatically require approval if created by non-warehouse users or outside inventory module
-            $isWarehouseUser = auth()->user()->hasRole('Gudang') || auth()->user()->hasRole('Super Admin');
+            $isWarehouseUser = auth()->user()->hasAnyRole([
+                'Super Admin', 'Manager', 'Kepala Gudang', 'Staf Gudang', 'Staf Gudang PPIC', 'Staf Gudang Fulfillment'
+            ]);
             if (!$this->isInventoryUrl || !$isWarehouseUser) {
                 $validated['is_approved'] = false;
                 $validated['is_active'] = false;

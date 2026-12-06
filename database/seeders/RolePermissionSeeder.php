@@ -27,9 +27,10 @@ class RolePermissionSeeder extends Seeder
             'inventory.update',
             'inventory.delete',
             
-            // Sub-Menu: Stok (Penerimaan / Alokasi)
+            // Sub-Menu: Stok (Penerimaan / Alokasi / QC)
             'inventory.dispatch.view',
             'inventory.receipt.view',
+            'inventory.stock.create',
 
             // Sub-Menu: Barang
             'inventory.item.view',
@@ -126,6 +127,8 @@ class RolePermissionSeeder extends Seeder
             'purchase.vendor.create',
             'purchase.vendor.update',
             'purchase.vendor.delete',
+            'purchase.return.view',
+            'purchase.return.create',
 
             // Modul Sales
             'sales.dashboard.view',
@@ -133,10 +136,17 @@ class RolePermissionSeeder extends Seeder
             'sales.customer.create',
             'sales.customer.update',
             'sales.customer.delete',
+            'sales.quotation.view',
+            'sales.quotation.create',
+            'sales.quotation.update',
+            'sales.quotation.delete',
             'sales.order.view',
             'sales.order.create',
             'sales.order.update',
             'sales.order.delete',
+            'sales.order.complete',
+            'sales.return.view',
+            'sales.return.create',
             'sales.approve.update',
             'sales.payment.create', // Sales bisa input pembayaran
             'sales.payment.validate', // Finance bisa validasi pembayaran
@@ -207,7 +217,7 @@ class RolePermissionSeeder extends Seeder
         $roleKepalaGudang->givePermissionTo([
             'dashboard.main.view',
             'inventory.dashboard.view', 'inventory.view', 'inventory.create', 'inventory.update', 'inventory.delete',
-            'inventory.dispatch.view', 'inventory.receipt.view',
+            'inventory.dispatch.view', 'inventory.receipt.view', 'inventory.stock.create',
             'inventory.item.view', 'inventory.item.create', 'inventory.item.update', 'inventory.item.delete',
             'inventory.warehouse.view', 'inventory.warehouse.create', 'inventory.warehouse.update', 'inventory.warehouse.delete',
             'inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.update', 'inventory.transfer.delete',
@@ -229,7 +239,7 @@ class RolePermissionSeeder extends Seeder
         $roleStafGudang->givePermissionTo([
             'dashboard.main.view',
             'inventory.dashboard.view', 'inventory.view',
-            'inventory.receipt.view',
+            'inventory.receipt.view', 'inventory.stock.create',
             'inventory.item.view',
             'inventory.warehouse.view',
             'inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.update',
@@ -251,7 +261,7 @@ class RolePermissionSeeder extends Seeder
             'inventory.request.view', 'inventory.request.create', 'inventory.request.update', 'inventory.request.delete',
             'inventory.transfer.view', 'inventory.transfer.create', 'inventory.transfer.update',
             'inventory.movement.view',
-            'inventory.dispatch.view',
+            'inventory.dispatch.view', 'inventory.stock.create',
             'production.dashboard.view', 'production.order.view', 'production.order.create', 'production.order.update',
             'production.recipe.view',
         ]);
@@ -263,7 +273,7 @@ class RolePermissionSeeder extends Seeder
             'inventory.view',
             'inventory.item.view',
             'inventory.warehouse.view',
-            'inventory.receipt.view',
+            'inventory.receipt.view', 'inventory.stock.create',
             'inventory.request.view', 'inventory.request.update',
             'inventory.movement.view',
             'production.order.view',
@@ -281,6 +291,7 @@ class RolePermissionSeeder extends Seeder
             'purchase.approve.view', 'purchase.approve.update', 'purchase.approve.delete', // Hak ACC
             'purchase.order.view', 'purchase.order.create', 'purchase.order.update', 'purchase.order.delete',
             'purchase.vendor.view', 'purchase.vendor.create', 'purchase.vendor.update', 'purchase.vendor.delete',
+            'purchase.return.view', 'purchase.return.create',
             'purchase.notifikasi.view',
             'inventory.view', 'inventory.item.view', 'inventory.warehouse.view'
         ]);
@@ -292,6 +303,7 @@ class RolePermissionSeeder extends Seeder
             'purchase.queue.view', 'purchase.queue.create', 'purchase.queue.update',
             'purchase.order.view', 'purchase.order.create', 'purchase.order.update',
             'purchase.vendor.view', 'purchase.vendor.create', 'purchase.vendor.update',
+            'purchase.return.view', 'purchase.return.create',
             'purchase.notifikasi.view',
             'inventory.view', 'inventory.item.view', 'inventory.warehouse.view'
         ]);
@@ -302,7 +314,9 @@ class RolePermissionSeeder extends Seeder
             'dashboard.main.view', 'settings.view',
             'sales.dashboard.view',
             'sales.customer.view', 'sales.customer.create', 'sales.customer.update', 'sales.customer.delete',
-            'sales.order.view', 'sales.order.create', 'sales.order.update', 'sales.order.delete',
+            'sales.quotation.view', 'sales.quotation.create', 'sales.quotation.update', 'sales.quotation.delete',
+            'sales.order.view', 'sales.order.create', 'sales.order.update', 'sales.order.delete', 'sales.order.complete',
+            'sales.return.view', 'sales.return.create',
             'sales.approve.update', // Hak ACC Pesanan
             'sales.payment.create', // Upload bukti bayar
             'sales.notifikasi.view',
@@ -314,7 +328,9 @@ class RolePermissionSeeder extends Seeder
             'dashboard.main.view',
             'sales.dashboard.view',
             'sales.customer.view', 'sales.customer.create', 'sales.customer.update',
-            'sales.order.view', 'sales.order.create', 'sales.order.update',
+            'sales.quotation.view', 'sales.quotation.create', 'sales.quotation.update',
+            'sales.order.view', 'sales.order.create', 'sales.order.update', 'sales.order.complete',
+            'sales.return.view', 'sales.return.create',
             'sales.payment.create',
             'sales.notifikasi.view',
             'inventory.view', 'inventory.item.view'

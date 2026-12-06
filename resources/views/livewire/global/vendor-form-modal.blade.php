@@ -51,6 +51,11 @@ new class extends Component {
     #[On('open-vendor-modal')]
     public function openModal($id = null)
     {
+        abort_unless(
+            auth()->user()->can($id ? 'purchase.vendor.update' : 'purchase.vendor.create'),
+            403,
+            'Anda tidak memiliki izin untuk mengelola vendor.'
+        );
         $this->resetValidation();
         
         if ($id) {
@@ -122,6 +127,11 @@ new class extends Component {
     }
 
     public function save() {
+        abort_unless(
+            auth()->user()->can($this->vendor_id ? 'purchase.vendor.update' : 'purchase.vendor.create'),
+            403,
+            'Anda tidak memiliki izin untuk menyimpan vendor.'
+        );
         $validated = $this->validate();
 
         if ($validated['type'] === 'Lainnya') {

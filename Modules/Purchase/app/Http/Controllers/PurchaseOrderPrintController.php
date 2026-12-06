@@ -17,7 +17,11 @@ class PurchaseOrderPrintController extends Controller
         ])->findOrFail($id);
         
         $isOwn = $purchaseOrder->created_by === auth()->id();
-        $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Pembelian', 'Manager', 'Gudang', 'Shipping', 'Finance']);
+        $isManagerial = auth()->user()->hasAnyRole([
+            'Super Admin', 'Manager', 'Kepala Purchasing', 'Staf Purchasing',
+            'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment',
+            'Kepala Finance', 'Staf Finance',
+        ]);
         if (!$isOwn && !$isManagerial) {
             abort(403, 'Anda tidak memiliki akses untuk melihat dokumen pesanan pembelian ini.');
         }

@@ -65,7 +65,7 @@ mount(function ($id = null) {
         }
 
         // 2. Validasi Kepemilikan: Staf Sales biasa hanya boleh mengedit SO buatannya sendiri
-        if (auth()->user()->hasAnyRole(['Sales', 'Staf Sales']) && !auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager'])) {
+        if (auth()->user()->hasRole('Staf Sales') && !auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager'])) {
             if ($po->created_by !== auth()->id()) {
                 abort(403, 'Anda tidak diizinkan mengedit pesanan milik sales lain.');
             }
@@ -279,7 +279,7 @@ $saveCart = function ($cartData) {
             abort(403, 'Pesanan yang sudah diproses atau disetujui tidak dapat diubah.');
         }
         
-        if (auth()->user()->hasAnyRole(['Sales', 'Staf Sales']) && !auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager'])) {
+        if (auth()->user()->hasRole('Staf Sales') && !auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager'])) {
             if ($poCheck->created_by !== auth()->id()) {
                 abort(403, 'Anda tidak diizinkan mengedit pesanan milik sales lain.');
             }

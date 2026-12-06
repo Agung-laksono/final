@@ -152,9 +152,11 @@ new class extends Component {
                 <flux:modal.close>
                     <flux:button variant="ghost"> Tutup </flux:button>
                 </flux:modal.close>
-                <flux:button variant="primary" icon="pencil-square" wire:click="$dispatch('open-vendor-modal', { id: {{ $vendor->id }} })" x-on:click="$flux.modal('vendor-detail-modal').close()">
-                    Edit Vendor
-                </flux:button>
+                @can('purchase.vendor.update')
+                    <flux:button variant="primary" icon="pencil-square" wire:click="$dispatch('open-vendor-modal', { id: {{ $vendor->id }} })" x-on:click="$flux.modal('vendor-detail-modal').close()">
+                        Edit Vendor
+                    </flux:button>
+                @endcan
             </div>
         @else
             <div class="py-8 flex items-center justify-center">

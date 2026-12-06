@@ -68,7 +68,7 @@ on([
 ]);
 
 $delete = function ($id) {
-    abort_unless(auth()->user()->can('purchase.delete'), 403, 'Tidak ada akses menghapus vendor.');
+    abort_unless(auth()->user()->can('purchase.vendor.delete'), 403, 'Tidak ada akses menghapus vendor.');
     Vendor::find($id)?->delete();
 };
 ?>
@@ -96,7 +96,7 @@ $delete = function ($id) {
                 </flux:select>
             </div>
 
-            @can('purchase.create')
+            @can('purchase.vendor.create')
                 <flux:button variant="primary" icon="plus" wire:click="$dispatch('open-vendor-modal')" class="px-3 sm:px-4 shrink-0 w-full sm:w-auto">
                     <span class="hidden sm:inline">Tambah Vendor</span>
                 </flux:button>

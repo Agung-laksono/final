@@ -11,7 +11,7 @@ title('Kanban Sales Order');
 state([
     'columns' => function () {
         // Jika user HANYA memiliki role Gudang (bukan Admin/Manager/Sales)
-        if (auth()->user()->hasRole('Gudang') && !auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Sales'])) {
+        if (auth()->user()->hasAnyRole(['Kepala Gudang', 'Staf Gudang', 'Staf Gudang PPIC', 'Staf Gudang Fulfillment']) && !auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales', 'Staf Sales'])) {
             return [
                 'processing' => ['title' => 'Diproses Gudang', 'color' => 'blue'],
                 'packing' => ['title' => 'Packing', 'color' => 'purple'],
@@ -253,7 +253,7 @@ $updateStatus = function ($orderId, $newStatus) {
 };
 
 $markAsArchived = function ($orderId) {
-    abort_unless(auth()->user()->can('sales.order.update') || auth()->user()->hasRole('Finance'), 403);
+    abort_unless(auth()->user()->can('sales.order.complete') || auth()->user()->can('sales.order.update') || auth()->user()->hasAnyRole(['Kepala Finance', 'Staf Finance']), 403);
     
     $so = SalesOrder::find($orderId);
     if ($so) {
@@ -335,7 +335,7 @@ on([
                         @php
                             $isOwn = $order->created_by === auth()->id();
                             $isCustom = str_contains($order->notes ?? '', '[CUSTOM]');
-                            $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Gudang', 'Shipping', 'Finance']);
+                            $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment', 'Kepala Finance', 'Staf Finance']);
                             $canInteract = $isOwn || $isManagerial;
                         @endphp
                         <div wire:key="order-{{ $order->id }}"
@@ -563,7 +563,7 @@ on([
                                                 
                                                 @if($order->is_packed)
                                                     @if(!$gudangHandlesShipping)
-                                                        @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Sales', 'Kepala Sales']))
+                                                        @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Staf Sales', 'Kepala Sales']))
                                                             @if($order->courier_vendor_id)
                                                                 <div class="flex gap-1 w-full justify-end">
                                                                     <flux:button size="sm" variant="subtle" class="!h-6 !p-1 text-[10px] text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/50" wire:click.stop="markAsShipped({{ $order->id }})">Telah Diambil</flux:button>
@@ -582,7 +582,7 @@ on([
                                                         return \App\Models\Setting::where('key', 'gudang_handles_shipping')->value('value');
                                                     }) == '1';
                                                 @endphp
-                                                @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Sales', 'Kepala Sales']))
+                                                @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Staf Sales', 'Kepala Sales']))
                                                     <flux:button size="sm" variant="subtle" icon="flag" class="!h-6 !w-6 !p-0 text-teal-600 hover:text-teal-700 hover:bg-teal-50 dark:hover:bg-teal-900/50" title="Tandai Barang Telah Sampai" wire:click.stop="$dispatch('open-arrived-modal', { orderId: {{ $order->id }} })" />
                                                 @endif
                                                 
@@ -660,7 +660,7 @@ on([
                         @forelse($this->tableOrders as $index => $order)
                             @php
                                 $isOwn = $order->created_by === auth()->id();
-                                $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Gudang', 'Shipping', 'Finance']);
+                                $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment', 'Kepala Finance', 'Staf Finance']);
                                 $canInteract = $isOwn || $isManagerial;
                             @endphp
                             <flux:table.row wire:key="table-order-{{ $order->id }}" 

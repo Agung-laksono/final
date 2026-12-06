@@ -225,7 +225,7 @@ on([
                 </div>
                 <div class="w-px h-6 bg-zinc-200 dark:bg-zinc-700 mx-1 sm:mx-2 hidden sm:block"></div>
 
-                @can('purchase.create')
+                @can('purchase.order.create')
                     <flux:button variant="primary" size="sm" icon="plus" href="{{ route('purchase.orders.create') }}" class="px-2 sm:px-4 shrink-0" wire:navigate>
                         <span class="hidden sm:inline">Buat PO</span>
                         <span class="sm:hidden text-xs">Buat</span>
@@ -433,7 +433,7 @@ on([
                 
                 <div class="w-px h-6 bg-zinc-200 dark:bg-zinc-700 shrink-0 mx-0.5 sm:mx-2 hidden sm:block"></div>
 
-                @can('purchase.create')
+                @can('purchase.order.create')
                     <flux:button variant="primary" icon="plus" href="{{ route('purchase.orders.create') }}" wire:navigate class="shrink-0 px-2 sm:px-4">
                         <span class="hidden sm:inline">Buat PO</span>
                         <span class="sm:hidden text-[9px]">Buat</span>

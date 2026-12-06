@@ -22,7 +22,11 @@ class InvoiceController extends Controller
             $order->setRelation('brand', $order->creator->brand);
         }
         $isOwn = $order->created_by === auth()->id();
-        $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Gudang', 'Shipping', 'Finance']);
+        $isManagerial = auth()->user()->hasAnyRole([
+            'Super Admin', 'Kepala Sales', 'Manager',
+            'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment',
+            'Kepala Finance', 'Staf Finance',
+        ]);
         if (!$isOwn && !$isManagerial) {
             abort(403, 'Anda tidak memiliki akses untuk melihat invoice pesanan ini.');
         }
