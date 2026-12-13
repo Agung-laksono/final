@@ -45,7 +45,7 @@ new #[Title('Appearance settings')] class extends Component {
         </flux:radio.group>
         
         <div class="mt-2 text-sm text-zinc-500">
-            Pilihan layout navigasi ini disimpan di *browser* Anda (Cookie).
+            Pilihan layout navigasi ini disimpan di <em>browser</em> Anda (Cookie). Mode <strong>Sidebar</strong> aktif pada layar Tablet Horisontal &amp; Desktop (&ge; 1024px) dan otomatis beralih ke <strong>Speed Dial (Floating)</strong> pada HP &amp; Tablet Portrait (&lt; 1024px).
         </div>
 
     </x-pages::settings.layout>

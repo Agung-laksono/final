@@ -15,8 +15,9 @@ use Modules\Purchase\Models\PurchaseOrder;
 use Modules\Sales\Models\SalesOrder;
 
 state([
-    'activeTab' => 'orders', // 'orders' | 'production' | 'procurement' | 'low_stock'
+    'activeTab' => 'orders', // 'orders' | 'production' | 'procurement' | 'finance' | 'low_stock'
     'showListModal' => false,
+    'modalLoaded' => false,
     'statusFilter' => 'all', // 'all' | 'action_needed'
     'search' => '',
 ]);
@@ -24,6 +25,7 @@ state([
 $openListModal = function (string $tab = 'orders') {
     $this->activeTab = $tab;
     $this->showListModal = true;
+    $this->modalLoaded = true;
 };
 
 mount(function () {
@@ -277,7 +279,43 @@ $startMaklon = function ($prodId) {
 
 ?>
 
-<div class="space-y-3 sm:space-y-4">
+<div
+    x-data="{
+        modalLoading: false,
+        pendingTab: '{{ $activeTab }}',
+        init() {
+            this.$wire.$watch('activeTab', (val) => {
+                this.pendingTab = val;
+            });
+        },
+        openInstant(tab) {
+            this.pendingTab = tab;
+            this.modalLoading = true;
+            try {
+                if (window.Flux && typeof window.Flux.modal === 'function') {
+                    window.Flux.modal('cockpit-list-modal').show();
+                } else if (this.$flux && typeof this.$flux.modal === 'function') {
+                    this.$flux.modal('cockpit-list-modal').show();
+                }
+            } catch (e) {}
+            this.$wire.openListModal(tab).finally(() => {
+                this.modalLoading = false;
+            });
+        },
+        closeInstant() {
+            this.modalLoading = false;
+            try {
+                if (window.Flux && typeof window.Flux.modal === 'function') {
+                    window.Flux.modal('cockpit-list-modal').close();
+                } else if (this.$flux && typeof this.$flux.modal === 'function') {
+                    this.$flux.modal('cockpit-list-modal').close();
+                }
+            } catch (e) {}
+            this.$wire.set('showListModal', false);
+        }
+    }"
+    class="space-y-3 sm:space-y-4"
+>
     {{-- Header + Mode Indicator --}}
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-2xl p-3 sm:p-5 shadow-xs">
         <div class="min-w-0">
@@ -321,7 +359,7 @@ $startMaklon = function ($prodId) {
     {{-- 4 KPI Operational Cards (2x2 di HP & Tablet Portrait agar angka tidak terpotong, 4-col di Desktop/Tablet Landscape) --}}
     @php $s = $this->summary; @endphp
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-        <button type="button" wire:click="openListModal('orders')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'orders' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-emerald-400 active:scale-[0.99] transition-all min-w-0 group">
+        <button type="button" @click="openInstant('orders')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'orders' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-emerald-400 active:scale-[0.99] transition-all min-w-0 group">
             <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">Pesanan Aktif</span>
                 <span class="p-1.5 sm:p-2 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -336,7 +374,7 @@ $startMaklon = function ($prodId) {
         </button>
 
         @if(is_production_enabled())
-        <button type="button" wire:click="openListModal('production')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'production' ? 'border-purple-500 ring-1 ring-purple-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-purple-400 active:scale-[0.99] transition-all min-w-0 group">
+        <button type="button" @click="openInstant('production')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'production' ? 'border-purple-500 ring-1 ring-purple-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-purple-400 active:scale-[0.99] transition-all min-w-0 group">
             <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">Produksi</span>
                 <span class="p-1.5 sm:p-2 rounded-lg bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 shrink-0">
@@ -353,7 +391,7 @@ $startMaklon = function ($prodId) {
         </button>
         @endif
 
-        <button type="button" wire:click="openListModal('procurement')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'procurement' ? 'border-sky-500 ring-1 ring-sky-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-sky-400 active:scale-[0.99] transition-all min-w-0 group">
+        <button type="button" @click="openInstant('procurement')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'procurement' ? 'border-sky-500 ring-1 ring-sky-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-sky-400 active:scale-[0.99] transition-all min-w-0 group">
             <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">Stok & PO</span>
                 <span class="p-1.5 sm:p-2 rounded-lg bg-sky-50 dark:bg-sky-900/30 text-sky-600 dark:text-sky-400 shrink-0">
@@ -367,7 +405,7 @@ $startMaklon = function ($prodId) {
             </div>
         </button>
 
-        <button type="button" wire:click="openListModal('finance')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'finance' ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-indigo-400 active:scale-[0.99] transition-all min-w-0 group">
+        <button type="button" @click="openInstant('finance')" class="text-left bg-white dark:bg-zinc-900 border {{ $showListModal && $activeTab === 'finance' ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-zinc-200 dark:border-zinc-700' }} rounded-xl p-2.5 sm:p-4 shadow-xs hover:border-indigo-400 active:scale-[0.99] transition-all min-w-0 group">
             <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-500 truncate">Saldo Kas</span>
                 <span class="p-1.5 sm:p-2 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 shrink-0">
@@ -394,7 +432,7 @@ $startMaklon = function ($prodId) {
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            <button type="button" wire:click="openListModal('orders')" class="p-2.5 sm:p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left">
+            <button type="button" @click="openInstant('orders')" class="p-2.5 sm:p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 hover:border-emerald-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left">
                 <div class="min-w-0">
                     <div class="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">Progres Pemesanan</div>
                     <div class="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{{ $s['active_sales_count'] }} SO aktif berjalan</div>
@@ -403,7 +441,7 @@ $startMaklon = function ($prodId) {
             </button>
 
             @if(is_production_enabled())
-                <button type="button" wire:click="openListModal('production')" class="p-2.5 sm:p-3 rounded-xl border border-purple-200/80 dark:border-purple-900/50 bg-purple-50/40 dark:bg-purple-950/20 hover:border-purple-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left">
+                <button type="button" @click="openInstant('production')" class="p-2.5 sm:p-3 rounded-xl border border-purple-200/80 dark:border-purple-900/50 bg-purple-50/40 dark:bg-purple-950/20 hover:border-purple-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left">
                     <div class="min-w-0">
                         <div class="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">Produksi & Pengrajin</div>
                         <div class="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{{ $s['active_prod_count'] }} SPK aktif</div>
@@ -412,7 +450,7 @@ $startMaklon = function ($prodId) {
                 </button>
             @endif
 
-            <button type="button" wire:click="openListModal('procurement')" class="p-2.5 sm:p-3 rounded-xl border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/40 dark:bg-sky-950/20 hover:border-sky-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left {{ is_production_enabled() ? 'sm:col-span-2 lg:col-span-1' : '' }}">
+            <button type="button" @click="openInstant('procurement')" class="p-2.5 sm:p-3 rounded-xl border border-sky-200/80 dark:border-sky-900/50 bg-sky-50/40 dark:bg-sky-950/20 hover:border-sky-400 active:scale-[0.99] transition-all flex items-center justify-between gap-3 text-left {{ is_production_enabled() ? 'sm:col-span-2 lg:col-span-1' : '' }}">
                 <div class="min-w-0">
                     <div class="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">Kebutuhan Stok & PO</div>
                     <div class="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{{ $s['pending_requests_count'] }} defisit &bull; {{ $s['active_po_count'] }} PO aktif</div>
@@ -422,7 +460,7 @@ $startMaklon = function ($prodId) {
         </div>
 
         @if($this->lowStockItems->isNotEmpty())
-            <button type="button" wire:click="openListModal('low_stock')" class="w-full p-2.5 sm:p-3 rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50/60 dark:bg-rose-950/20 hover:border-rose-400 transition-colors flex items-center justify-between gap-3 text-left">
+            <button type="button" @click="openInstant('low_stock')" class="w-full p-2.5 sm:p-3 rounded-xl border border-rose-200 dark:border-rose-900/40 bg-rose-50/60 dark:bg-rose-950/20 hover:border-rose-400 transition-colors flex items-center justify-between gap-3 text-left">
                 <div class="flex items-center gap-2 min-w-0">
                     <flux:icon.exclamation-triangle class="w-4 h-4 text-rose-500 shrink-0" />
                     <span class="text-xs sm:text-sm font-semibold text-rose-900 dark:text-rose-200 truncate">
@@ -434,75 +472,106 @@ $startMaklon = function ($prodId) {
         @endif
     </div>
 
-    {{-- Modal Radar Progres Operasional Full-Screen dengan Tombol Kembali di Kiri Atas --}}
-    <flux:modal wire:model="showListModal" wire:key="cockpit-list-modal" :closable="false" class="!fixed !inset-0 !w-screen !h-dvh !max-w-none !max-h-none !m-0 !p-0 !rounded-none !border-0 !shadow-none bg-zinc-50 dark:bg-zinc-950">
+    {{-- Modal Radar Progres Operasional Full-Screen dengan Tombol Kembali di Kiri Atas & Skeleton Instan --}}
+    <flux:modal name="cockpit-list-modal" wire:model="showListModal" wire:key="cockpit-list-modal" variant="bare" :closable="false" style="width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0;" class="!fixed !inset-0 !w-screen !h-dvh !max-w-none !max-h-none !m-0 !p-0 !rounded-none !border-0 !shadow-none bg-zinc-50 dark:bg-zinc-950">
         <div class="flex flex-col w-full h-dvh bg-zinc-50 dark:bg-zinc-950">
             {{-- Modal Header + Back Arrow + Tabs + Filter/Search --}}
             <div class="p-3.5 sm:px-6 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3 bg-white dark:bg-zinc-900 shrink-0">
                 <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2.5 min-w-0">
-                        <flux:modal.close>
-                            <flux:button type="button" variant="subtle" icon="arrow-left" size="sm" aria-label="Kembali" wire:click="$set('showListModal', false)" class="min-w-[38px] min-h-[38px] !px-2.5 shrink-0" />
-                        </flux:modal.close>
+                        <flux:button type="button" variant="subtle" icon="arrow-left" size="sm" aria-label="Kembali" @click="closeInstant()" class="min-w-[38px] min-h-[38px] !px-2.5 shrink-0" />
                         <flux:heading size="lg" class="!mb-0 text-base sm:text-lg truncate">Daftar Kerja Operasional</flux:heading>
                     </div>
                 </div>
 
                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                    <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
-                        <button type="button" wire:click="openListModal('orders')"
-                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center {{ $activeTab === 'orders' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700' }}">
+                    <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 min-w-0">
+                        <button type="button" @click="openInstant('orders')"
+                            :class="pendingTab === 'orders' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'"
+                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
                             <span class="sm:hidden">Pesanan ({{ $s['active_sales_count'] }})</span>
                             <span class="hidden sm:inline">Progres Pemesanan ({{ $s['active_sales_count'] }})</span>
                         </button>
                         @if(is_production_enabled())
-                        <button type="button" wire:click="openListModal('production')"
-                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center {{ $activeTab === 'production' ? 'bg-purple-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700' }}">
+                        <button type="button" @click="openInstant('production')"
+                            :class="pendingTab === 'production' ? 'bg-purple-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'"
+                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
                             <span class="sm:hidden">Produksi ({{ $s['active_prod_count'] }})</span>
-                            <span class="hidden sm:inline">Progres Produksi & Pengrajin ({{ $s['active_prod_count'] }})</span>
+                            <span class="hidden sm:inline">Progres Produksi &amp; Pengrajin ({{ $s['active_prod_count'] }})</span>
                         </button>
                         @endif
-                        <button type="button" wire:click="openListModal('procurement')"
-                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center {{ $activeTab === 'procurement' ? 'bg-sky-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700' }}">
-                            <span class="sm:hidden">Stok & PO ({{ $s['pending_requests_count'] + $s['active_po_count'] }})</span>
-                            <span class="hidden sm:inline">Kebutuhan Stok & PO ({{ $s['pending_requests_count'] + $s['active_po_count'] }})</span>
+                        <button type="button" @click="openInstant('procurement')"
+                            :class="pendingTab === 'procurement' ? 'bg-sky-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'"
+                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
+                            <span class="sm:hidden">Stok &amp; PO ({{ $s['pending_requests_count'] + $s['active_po_count'] }})</span>
+                            <span class="hidden sm:inline">Kebutuhan Stok &amp; PO ({{ $s['pending_requests_count'] + $s['active_po_count'] }})</span>
                         </button>
-                        <button type="button" wire:click="openListModal('finance')"
-                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center {{ $activeTab === 'finance' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30' }}">
+                        <button type="button" @click="openInstant('finance')"
+                            :class="pendingTab === 'finance' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30'"
+                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
                             Saldo Kas
                         </button>
                         @if($this->lowStockItems->isNotEmpty())
-                        <button type="button" wire:click="openListModal('low_stock')"
-                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center {{ $activeTab === 'low_stock' ? 'bg-rose-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30' }}">
+                        <button type="button" @click="openInstant('low_stock')"
+                            :class="pendingTab === 'low_stock' ? 'bg-rose-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'"
+                            class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
                             Stok Menipis ({{ $this->lowStockItems->count() }})
                         </button>
                         @endif
                     </div>
 
-                    @if($activeTab !== 'low_stock')
-                    <div wire:key="cockpit-filter-bar" class="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
-                        @if($activeTab === 'orders')
-                            <div wire:key="cockpit-status-filter" class="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0 self-start sm:self-auto">
-                                <button type="button" wire:click="$set('statusFilter', 'all')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors {{ $statusFilter === 'all' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-xs' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
-                                    Semua
-                                </button>
-                                <button type="button" wire:click="$set('statusFilter', 'action_needed')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors {{ $statusFilter === 'action_needed' ? 'bg-white dark:bg-zinc-900 text-amber-700 dark:text-amber-300 shadow-xs' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
-                                    Perlu Tindakan
-                                </button>
-                            </div>
-                        @endif
+                    <div wire:key="cockpit-filter-bar" x-show="pendingTab !== 'low_stock'" class="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0">
+                        <div wire:key="cockpit-status-filter" x-show="pendingTab === 'orders'" class="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0 self-start sm:self-auto">
+                            <button type="button" wire:click="$set('statusFilter', 'all')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors {{ $statusFilter === 'all' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-xs' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
+                                Semua
+                            </button>
+                            <button type="button" wire:click="$set('statusFilter', 'action_needed')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors {{ $statusFilter === 'action_needed' ? 'bg-white dark:bg-zinc-900 text-amber-700 dark:text-amber-300 shadow-xs' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200' }}">
+                                Perlu Tindakan
+                            </button>
+                        </div>
                         <div class="w-full sm:w-64 lg:w-72">
                             <flux:input wire:model.live.debounce.300ms="search" size="sm" icon="magnifying-glass" placeholder="Cari no. SO, SPK, produk, pelanggan..." />
                         </div>
                     </div>
-                    @endif
                 </div>
             </div>
 
             {{-- Modal Scrollable Body Full Width --}}
             <div class="p-3.5 sm:px-6 sm:py-5 overflow-y-auto flex-1 space-y-3 bg-zinc-50/40 dark:bg-zinc-950/30">
-            {{-- TAB 1: ORDERS --}}
-            @if($activeTab === 'orders')
+                {{-- SKELETON LOADER (Tampil 0ms saat modal dibuka atau berpindah tab) --}}
+                <div x-show="modalLoading || ! $wire.modalLoaded" class="space-y-4 animate-pulse" aria-hidden="true">
+                    <div x-show="pendingTab === 'finance'" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        @for($k = 0; $k < 3; $k++)
+                            <div class="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-2">
+                                <div class="h-3 w-24 rounded bg-zinc-200 dark:bg-zinc-800"></div>
+                                <div class="h-6 w-36 rounded bg-zinc-200 dark:bg-zinc-800"></div>
+                            </div>
+                        @endfor
+                    </div>
+
+                    @for($i = 0; $i < 5; $i++)
+                        <div class="p-3.5 sm:p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="space-y-2 flex-1 min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <div class="h-4 w-24 rounded bg-zinc-200 dark:bg-zinc-800"></div>
+                                    <div class="h-4 w-16 rounded-full bg-zinc-200 dark:bg-zinc-800"></div>
+                                    <div class="h-4 w-20 rounded-full bg-zinc-200 dark:bg-zinc-800"></div>
+                                </div>
+                                <div class="h-4 w-2/3 sm:w-1/2 rounded bg-zinc-200 dark:bg-zinc-800"></div>
+                                <div class="h-3 w-1/2 sm:w-1/3 rounded bg-zinc-200 dark:bg-zinc-800"></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <div class="h-9 w-24 rounded-lg bg-zinc-200 dark:bg-zinc-800"></div>
+                                <div class="h-9 w-20 rounded-lg bg-zinc-200 dark:bg-zinc-800"></div>
+                            </div>
+                        </div>
+                    @endfor
+                </div>
+
+                <div x-show="! modalLoading && $wire.modalLoaded" wire:loading.class="opacity-60 transition-opacity" wire:target="statusFilter,search" class="space-y-3">
+                @if($modalLoaded || $activeTab !== 'orders')
+                {{-- TAB 1: ORDERS --}}
+                @if($activeTab === 'orders')
                 <div wire:key="cockpit-panel-orders" class="space-y-3">
                     @forelse($this->activeOrders as $order)
                         @php
@@ -826,7 +895,9 @@ $startMaklon = function ($prodId) {
                         </div>
                     @endforelse
                 </div>
-            @endif
+                @endif
+                @endif
+                </div>
             </div>
 
             {{-- Modal Sticky Footer --}}
@@ -844,7 +915,7 @@ $startMaklon = function ($prodId) {
                         <a href="{{ route('inventory.items') }}" wire:navigate class="text-xs font-semibold text-rose-600 hover:underline">Kelola Data Barang &rarr;</a>
                     @endif
                 </div>
-                <flux:button size="sm" variant="subtle" wire:click="$set('showListModal', false)">Tutup</flux:button>
+                <flux:button type="button" size="sm" variant="subtle" @click="closeInstant()">Tutup</flux:button>
             </div>
         </div>
     </flux:modal>

@@ -58,6 +58,7 @@ new class extends Component {
 
     public $githubRepo = '';
     public $githubBranch = 'main';
+    public $systemPublicPath = '';
     public $availableBranches = [];
     
     public $salesOrderPrefix = 'ODM-';
@@ -85,6 +86,7 @@ new class extends Component {
 
         $this->githubRepo = \App\Models\Setting::where('key', 'github_repo')->value('value') ?? 'Agung-laksono/final';
         $this->githubBranch = \App\Models\Setting::where('key', 'github_branch')->value('value') ?? 'main';
+        $this->systemPublicPath = \App\Models\Setting::where('key', 'system_public_path')->value('value') ?? '';
         
         $this->salesOrderPrefix = \App\Models\Setting::where('key', 'sales_order_prefix')->value('value') ?? 'ODM-';
 
@@ -100,6 +102,7 @@ new class extends Component {
             'gdrive_refresh_token' => $this->googleDriveRefreshToken,
             'github_repo' => $this->githubRepo,
             'github_branch' => $this->githubBranch,
+            'system_public_path' => $this->systemPublicPath,
         ];
 
         if (!empty($this->githubRepo)) {
@@ -118,7 +121,8 @@ new class extends Component {
                $this->googleDriveClientId !== $this->originalBackupSettings['gdrive_client_id'] ||
                $this->googleDriveClientSecret !== $this->originalBackupSettings['gdrive_client_secret'] ||
                $this->githubRepo !== $this->originalBackupSettings['github_repo'] ||
-               $this->githubBranch !== $this->originalBackupSettings['github_branch'];
+               $this->githubBranch !== $this->originalBackupSettings['github_branch'] ||
+               $this->systemPublicPath !== $this->originalBackupSettings['system_public_path'];
     }
 
     public function saveAutoBackupSettings() {
@@ -140,6 +144,7 @@ new class extends Component {
         
         \App\Models\Setting::updateOrCreate(['key' => 'github_repo'], ['value' => $this->githubRepo]);
         \App\Models\Setting::updateOrCreate(['key' => 'github_branch'], ['value' => $this->githubBranch]);
+        \App\Models\Setting::updateOrCreate(['key' => 'system_public_path'], ['value' => trim((string) $this->systemPublicPath)]);
 
         // Perbarui config dinamis
         \Illuminate\Support\Facades\Config::set('filesystems.disks.google.folder', $this->googleDriveFolderId);
@@ -156,6 +161,7 @@ new class extends Component {
             'gdrive_refresh_token' => $this->googleDriveRefreshToken,
             'github_repo' => $this->githubRepo,
             'github_branch' => $this->githubBranch,
+            'system_public_path' => $this->systemPublicPath,
         ];
 
         \Flux::toast('Pengaturan berhasil disimpan.', variant: 'success');
@@ -827,7 +833,14 @@ new class extends Component {
                                 <flux:input wire:model.defer="githubBranch" label="Branch" placeholder="Contoh: main" />
                                 <div class="text-xs text-amber-600 mt-1">Daftar branch otomatis gagal dimuat. Ketik manual.</div>
                             @endif
-                            
+
+                            <flux:input
+                                wire:model.defer="systemPublicPath"
+                                label="Path Public Hosting (Opsional)"
+                                placeholder="{{ $_SERVER['DOCUMENT_ROOT'] ?? '/home/user/public_html' }}"
+                                description="Kosongkan untuk deteksi otomatis Document Root aktif ({{ $_SERVER['DOCUMENT_ROOT'] ?? public_path() }})."
+                            />
+
                             <flux:button wire:click="saveAutoBackupSettings" variant="outline" size="sm" class="w-full">Simpan & Muat Branch</flux:button>
                         </div>
                     </div>

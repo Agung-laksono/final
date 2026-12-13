@@ -7,7 +7,7 @@
     @include('layouts.app.global-loader')
 
         @php
-            $navGroups = \App\Models\NavigationItem::active()->orderBy('sort_order')->get()->groupBy('section');
+            $navGroups = \App\Services\NavigationService::getGrouped();
             $sectionOrder = ['INVENTORY','PEMBELIAN','PRODUKSI','PENJUALAN','KOMUNIKASI','KEUANGAN'];
             $sectionPermissions = [
                 'INVENTORY'   => 'inventory.view',
@@ -82,14 +82,18 @@
                 ],
             ];
 
-            // Resolve dynamic URL for each main module to first accessible route
+            // Resolve dynamic URL for each main module to first accessible & mode-visible route
             foreach ($mainModules as $mKey => &$mod) {
                 $targetUrl = '#';
                 if (isset($navGroups[$mKey])) {
                     foreach ($navGroups[$mKey] as $nItem) {
-                        if (\Illuminate\Support\Facades\Route::has($nItem->route_name)) {
-                            if (!$nItem->permission || auth()->user()?->can($nItem->permission)) {
-                                $targetUrl = route($nItem->route_name);
+                        $routeName = $nItem['route_name'] ?? '';
+                        $perm = $nItem['permission'] ?? null;
+                        if ($routeName && \Illuminate\Support\Facades\Route::has($routeName)) {
+                            $hasPerm = ! $perm || auth()->user()?->can($perm);
+                            $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($routeName);
+                            if ($hasPerm && $visibleInMode) {
+                                $targetUrl = route($routeName);
                                 break;
                             }
                         }
@@ -125,7 +129,8 @@
             } else {
                 foreach ($navGroups as $sec => $items) {
                     foreach ($items as $item) {
-                        if (request()->routeIs($item->route_name . '*') || request()->routeIs($item->route_name)) {
+                        $routeName = $item['route_name'] ?? '';
+                        if ($routeName && (request()->routeIs($routeName . '*') || request()->routeIs($routeName))) {
                             $activeSection = $sec;
                             break 2;
                         }
@@ -134,7 +139,73 @@
             }
             $activeSection = $activeSection ?? 'DASHBOARD';
 
-            // Build Sub-menu items for Header
+            // Helper builder untuk menyusun daftar sub-menu suatu modul sesuai izin & mode usaha
+            $settingsTabs = [
+                ['label' => 'Profil', 'route' => 'profile.edit', 'icon' => 'user', 'perm' => 'profile.view', 'sub_group' => 'Akun'],
+                ['label' => 'Tampilan', 'route' => 'appearance.edit', 'icon' => 'swatch', 'perm' => null, 'sub_group' => 'Akun'],
+                ['label' => 'Keamanan', 'route' => 'security.edit', 'icon' => 'shield-check', 'perm' => null, 'sub_group' => 'Akun'],
+                ['label' => 'Artikel & Berita', 'route' => 'cms.posts.index', 'icon' => 'newspaper', 'perm' => 'cms.posts.view', 'sub_group' => 'Konten & Tim'],
+                ['label' => 'Pengguna', 'route' => 'settings.users', 'icon' => 'users', 'perm' => 'users.view', 'sub_group' => 'Konten & Tim'],
+                ['label' => 'Mode & Workflow', 'route' => 'settings.workflow', 'icon' => 'adjustments-horizontal', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
+                ['label' => 'Integrasi', 'route' => 'settings.integrations', 'icon' => 'cpu-chip', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
+                ['label' => 'Navigasi', 'route' => 'settings.navigation', 'icon' => 'bars-3', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
+                ['label' => 'PWA', 'route' => 'settings.pwa', 'icon' => 'device-phone-mobile', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
+                ['label' => 'Sistem', 'route' => 'settings.system', 'icon' => 'server-stack', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
+            ];
+
+            $moduleSubmenus = [];
+            foreach ($mainModules as $mKey => $mod) {
+                $itemsList = [];
+                if ($mKey === 'LAINNYA') {
+                    foreach ($settingsTabs as $st) {
+                        if (\Illuminate\Support\Facades\Route::has($st['route'])) {
+                            $canAccess = true;
+                            if (! empty($st['perm']) && ! auth()->user()?->can($st['perm'])) {
+                                $canAccess = false;
+                            }
+                            if (! empty($st['role']) && ! auth()->user()?->hasRole($st['role'])) {
+                                $canAccess = false;
+                            }
+                            if ($canAccess) {
+                                $itemsList[] = [
+                                    'label' => $st['label'],
+                                    'url' => route($st['route']),
+                                    'icon' => $st['icon'],
+                                    'icon_type' => 'flux',
+                                    'image_path' => null,
+                                    'sub_group' => $st['sub_group'] ?? null,
+                                    'badge' => null,
+                                    'is_current' => request()->routeIs($st['route'].'*') || request()->routeIs($st['route']),
+                                ];
+                            }
+                        }
+                    }
+                } elseif (isset($navGroups[$mKey])) {
+                    foreach ($navGroups[$mKey] as $item) {
+                        $routeName = $item['route_name'] ?? '';
+                        $perm = $item['permission'] ?? null;
+                        if ($routeName && \Illuminate\Support\Facades\Route::has($routeName)) {
+                            $hasPerm = ! $perm || auth()->user()?->can($perm);
+                            $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($routeName);
+                            if ($hasPerm && $visibleInMode) {
+                                $itemsList[] = [
+                                    'label' => $item['label'] ?? '',
+                                    'url' => route($routeName),
+                                    'icon' => $item['icon'] ?? null,
+                                    'icon_type' => $item['icon_type'] ?? 'flux',
+                                    'image_path' => $item['image_path'] ?? null,
+                                    'sub_group' => $item['sub_group'] ?? null,
+                                    'badge' => $badgeItems[$routeName] ?? null,
+                                    'is_current' => request()->routeIs($routeName . '*') || request()->routeIs($routeName),
+                                ];
+                            }
+                        }
+                    }
+                }
+                $moduleSubmenus[$mKey] = $itemsList;
+            }
+
+            // Build Sub-menu items for Desktop Header
             $headerSubmenus = [];
             if ($activeSection === 'WORKSPACES') {
                 if (\Illuminate\Support\Facades\Route::has('workspaces.index')) {
@@ -160,62 +231,15 @@
                         'is_current' => request()->routeIs('dashboard'),
                     ];
                 }
-            } elseif ($activeSection === 'LAINNYA' && (request()->routeIs('settings.*') || request()->routeIs('profile.*') || request()->routeIs('security.*') || request()->routeIs('appearance.*'))) {
-                // Settings subtabs
-                $settingsTabs = [
-                    ['label' => 'Profil', 'route' => 'profile.edit', 'icon' => 'user', 'perm' => 'profile.view'],
-                    ['label' => 'Tampilan', 'route' => 'appearance.edit', 'icon' => 'swatch', 'perm' => null],
-                    ['label' => 'Keamanan', 'route' => 'security.edit', 'icon' => 'shield-check', 'perm' => null],
-                    ['label' => 'Pengguna', 'route' => 'settings.users', 'icon' => 'users', 'perm' => 'users.view'],
-                    ['label' => 'Mode & Workflow', 'route' => 'settings.workflow', 'icon' => 'adjustments-horizontal', 'role' => 'Super Admin'],
-                    ['label' => 'Integrasi', 'route' => 'settings.integrations', 'icon' => 'cpu-chip', 'role' => 'Super Admin'],
-                    ['label' => 'Navigasi', 'route' => 'settings.navigation', 'icon' => 'bars-3', 'role' => 'Super Admin'],
-                    ['label' => 'PWA', 'route' => 'settings.pwa', 'icon' => 'device-phone-mobile', 'role' => 'Super Admin'],
-                    ['label' => 'Sistem', 'route' => 'settings.system', 'icon' => 'server-stack', 'role' => 'Super Admin'],
-                ];
-                foreach ($settingsTabs as $st) {
-                    if (\Illuminate\Support\Facades\Route::has($st['route'])) {
-                        $canAccess = true;
-                        if (!empty($st['perm']) && !auth()->user()?->can($st['perm'])) $canAccess = false;
-                        if (!empty($st['role']) && !auth()->user()?->hasRole($st['role'])) $canAccess = false;
-                        if ($canAccess) {
-                            $headerSubmenus[] = [
-                                'label' => $st['label'],
-                                'url' => route($st['route']),
-                                'icon' => $st['icon'],
-                                'icon_type' => 'flux',
-                                'image_path' => null,
-                                'badge' => null,
-                                'is_current' => request()->routeIs($st['route']),
-                            ];
-                        }
-                    }
-                }
-            } elseif (isset($navGroups[$activeSection])) {
-                foreach ($navGroups[$activeSection] as $item) {
-                    if (\Illuminate\Support\Facades\Route::has($item->route_name)) {
-                        $hasPerm = !$item->permission || auth()->user()?->can($item->permission);
-                        $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($item->route_name);
-                        if ($hasPerm && $visibleInMode) {
-                            $headerSubmenus[] = [
-                                'label' => $item->label,
-                                'url' => route($item->route_name),
-                                'icon' => $item->icon,
-                                'icon_type' => $item->icon_type ?? 'flux',
-                                'image_path' => $item->image_path,
-                                'badge' => $badgeItems[$item->route_name] ?? null,
-                                'is_current' => request()->routeIs($item->route_name . '*') || request()->routeIs($item->route_name),
-                            ];
-                        }
-                    }
-                }
+            } elseif (isset($moduleSubmenus[$activeSection])) {
+                $headerSubmenus = $moduleSubmenus[$activeSection];
             }
         @endphp
 
-        {{-- SIDEBAR: MENU UTAMA --}}
-        <flux:sidebar sticky collapsible class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 transition-all duration-300 ease-in-out !z-[999]">
+        {{-- SIDEBAR: MENU UTAMA (Tablet Horisontal & Desktop >= 1024px) --}}
+        <flux:sidebar sticky collapsible class="max-lg:hidden! border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 transition-all duration-300 ease-in-out z-30">
             <flux:sidebar.header>
-                <x-app-logo :sidebar="true" href="#" wire:navigate />
+                <x-app-logo :sidebar="true" :href="route('dashboard')" wire:navigate />
                 <flux:sidebar.collapse />
             </flux:sidebar.header>
 
@@ -275,6 +299,32 @@
 
             {{-- Bottom Utilities --}}
             <flux:sidebar.nav>
+                @if(\Illuminate\Support\Facades\Route::has('docs.index'))
+                <flux:sidebar.item
+                    :href="route('docs.index')"
+                    :current="request()->routeIs('docs.*')"
+                    icon="book-open"
+                    tooltip="Dokumentasi Sistem"
+                    wire:navigate
+                >
+                    <span>{{ __('Dokumentasi') }}</span>
+                </flux:sidebar.item>
+                @endif
+
+                @can('cms.posts.view')
+                @if(\Illuminate\Support\Facades\Route::has('cms.posts.index'))
+                <flux:sidebar.item
+                    :href="route('cms.posts.index')"
+                    :current="request()->routeIs('cms.*')"
+                    icon="newspaper"
+                    tooltip="Artikel & Pengumuman"
+                    wire:navigate
+                >
+                    <span>{{ __('Pengumuman') }}</span>
+                </flux:sidebar.item>
+                @endif
+                @endcan
+
                 <flux:sidebar.item
                     class="cursor-pointer text-indigo-600 dark:text-indigo-400 font-medium"
                     tooltip="Install Aplikasi"
@@ -341,27 +391,24 @@
                 </flux:sidebar.item>
             </flux:sidebar.nav>
 
-            <div class="hidden md:block">
+            <div class="hidden lg:block">
                 <x-desktop-user-menu :name="auth()->user()->name" />
             </div>
         </flux:sidebar>
 
-        {{-- HEADER: SUB-MENUS & TOP UTILITIES --}}
-        <flux:header sticky class="border-b border-zinc-200/80 dark:border-zinc-700/80 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md !z-[999] px-3 sm:px-6 h-14">
-            {{-- Mobile Sidebar Toggle --}}
-            <flux:sidebar.toggle class="md:hidden" icon="bars-2" inset="left" />
-
-            {{-- Active Module Indicator Badge (Desktop) --}}
-            <div class="hidden sm:flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-700/80 shrink-0">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80">
+        {{-- HEADER: SUB-MENUS & TOP UTILITIES (Tablet Horisontal & Desktop >= 1024px) --}}
+        <flux:header sticky class="max-lg:hidden! border-b border-zinc-200/80 dark:border-zinc-700/80 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md z-30 px-3 sm:px-6 h-14">
+            {{-- Active Module Indicator Badge --}}
+            <div class="flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-700/80 shrink-0 min-w-0">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80 truncate">
                     @if(isset($mainModules[$activeSection]))
-                        <flux:icon :icon="$mainModules[$activeSection]['icon']" class="w-3.5 h-3.5 text-indigo-500" />
-                        <span>{{ __($mainModules[$activeSection]['label']) }}</span>
+                        <flux:icon :icon="$mainModules[$activeSection]['icon']" class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        <span class="truncate">{{ __($mainModules[$activeSection]['label']) }}</span>
                     @elseif($activeSection === 'WORKSPACES')
-                        <flux:icon icon="rectangle-group" class="w-3.5 h-3.5 text-pink-500" />
+                        <flux:icon icon="rectangle-group" class="w-3.5 h-3.5 text-pink-500 shrink-0" />
                         <span>Workspaces</span>
                     @else
-                        <flux:icon icon="home" class="w-3.5 h-3.5 text-indigo-500" />
+                        <flux:icon icon="home" class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                         <span>Dashboard</span>
                     @endif
                 </span>
@@ -369,7 +416,7 @@
 
             {{-- SUB-MENU HORIZONTAL NAVBAR --}}
             @if(count($headerSubmenus) > 0)
-            <div class="flex-1 overflow-x-auto no-scrollbar py-1 px-1 sm:px-2">
+            <div class="flex-1 overflow-x-auto no-scrollbar py-1 px-2">
                 <flux:navbar class="gap-1 flex-nowrap min-w-max py-0">
                     @foreach($headerSubmenus as $subItem)
                         <flux:navbar.item
@@ -385,7 +432,7 @@
                             @endif
                             {{ __($subItem['label']) }}
                             @if(!empty($subItem['badge']))
-                                <livewire:layout.sidebar-badge :type="$subItem['badge']" />
+                                <livewire:layout.sidebar-badge :type="$subItem['badge']" wire:key="hdr-sub-{{ $loop->index }}" />
                             @endif
                         </flux:navbar.item>
                     @endforeach
@@ -398,57 +445,15 @@
             {{-- Header Right Actions --}}
             <div class="flex items-center gap-2 ml-auto shrink-0">
                 <livewire:layout.notification-bell />
-
-                {{-- Mobile User Profile Dropdown --}}
-                <div class="md:hidden">
-                    <flux:dropdown position="top" align="end">
-                        <flux:profile
-                            :initials="auth()->user()->initials()"
-                            :avatar="auth()->user()->avatarUrl()"
-                            icon-trailing="chevron-down"
-                        />
-                        <flux:menu>
-                            <flux:menu.radio.group>
-                                <div class="p-0 text-sm font-normal">
-                                    <div class="flex items-center gap-2 px-1 py-1.5 text-start text-sm">
-                                        <flux:avatar
-                                            :name="auth()->user()->name"
-                                            :initials="auth()->user()->initials()"
-                                            :src="auth()->user()->avatarUrl()"
-                                        />
-                                        <div class="grid flex-1 text-start text-sm leading-tight">
-                                            <flux:heading class="truncate">{{ auth()->user()->name }}</flux:heading>
-                                            <flux:text class="truncate">{{ auth()->user()->email }}</flux:text>
-                                        </div>
-                                    </div>
-                                </div>
-                            </flux:menu.radio.group>
-                            <flux:menu.separator />
-                            <flux:menu.radio.group>
-                                <flux:menu.item :href="route('settings.index')" icon="cog" wire:navigate>
-                                    {{ __('Settings') }}
-                                </flux:menu.item>
-                            </flux:menu.radio.group>
-                            <flux:menu.separator />
-                            <form method="POST" action="{{ route('logout') }}" class="w-full">
-                                @csrf
-                                <flux:menu.item
-                                    as="button"
-                                    type="submit"
-                                    icon="arrow-right-start-on-rectangle"
-                                    class="w-full cursor-pointer"
-                                    data-test="logout-button"
-                                >
-                                    {{ __('Log out') }}
-                                </flux:menu.item>
-                            </form>
-                        </flux:menu>
-                    </flux:dropdown>
-                </div>
             </div>
         </flux:header>
 
         {{ $slot }}
+
+        {{-- HP & Tablet Portrait (< 1024px): Otomatis pakai Floating Speed Dial --}}
+        <div class="lg:hidden">
+            @include('layouts.app.partials.floating-nav', ['badgePrefix' => 'sidebar-float'])
+        </div>
 
         @persist('toast')
             <flux:toast.group>

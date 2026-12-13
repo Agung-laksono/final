@@ -7,11 +7,14 @@ use App\Services\BusinessModeService;
 use App\Services\CodeGenerator;
 use App\Services\InventoryRequestRoutingService;
 use App\Services\NavigationService;
+use App\Services\UpdateService;
 use App\Services\VoidService;
+use Database\Seeders\NavigationItemSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Database\Seeders\WorkflowSettingSeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Livewire\Volt\Volt;
 use Modules\CMS\Models\CmsPost;
 use Modules\Finance\Models\FinanceAccount;
@@ -1848,6 +1851,7 @@ test('dashboard solo cockpit supports statusFilter action_needed and mobile quic
 
     Volt::test('dashboard.solo-cockpit')
         ->assertSet('showListModal', false)
+        ->assertSet('modalLoaded', false)
         ->assertSee('SO Baru')
         ->assertSee('Belanja PO')
         ->assertSee('Catat Kas')
@@ -1855,8 +1859,11 @@ test('dashboard solo cockpit supports statusFilter action_needed and mobile quic
         ->assertSee('Pesanan Aktif')
         ->assertSee('Saldo Kas')
         ->assertSee('Daftar Kerja Operasional')
+        ->assertSee('animate-pulse')
+        ->assertDontSee($paidSo->so_number)
         ->call('openListModal', 'orders')
         ->assertSet('showListModal', true)
+        ->assertSet('modalLoaded', true)
         ->assertSet('activeTab', 'orders')
         ->assertSee($paidSo->so_number)
         ->assertSee($unpaidSo->so_number)
@@ -1887,4 +1894,95 @@ test('dashboard solo cockpit supports statusFilter action_needed and mobile quic
         ->assertOk()
         ->assertSee('Meja Kerja: '.$salesHead->name)
         ->assertDontSee('Kokpit Operasional');
+});
+
+test('update service syncs build assets and service worker to external hosting document root without overwriting custom index or htaccess', function () {
+    $tempRoot = sys_get_temp_dir().'/update_service_test_'.uniqid();
+    $sourcePublic = $tempRoot.'/source_public';
+    $externalDocRoot = $tempRoot.'/cpanel_public_html';
+
+    File::ensureDirectoryExists($sourcePublic.'/build/assets');
+    File::ensureDirectoryExists($externalDocRoot.'/build/assets');
+
+    // Paket update terbaru dari GitHub
+    file_put_contents($sourcePublic.'/index.php', 'DEFAULT LARAVEL INDEX');
+    file_put_contents($sourcePublic.'/.htaccess', 'DEFAULT LARAVEL HTACCESS');
+    file_put_contents($sourcePublic.'/sw.js', 'const CACHE_NAME = "new-sw";');
+    file_put_contents($sourcePublic.'/build/manifest.json', '{"resources/css/app.css":{"file":"assets/app-NEW123.css"}}');
+    file_put_contents($sourcePublic.'/build/assets/app-NEW123.css', 'body{color:green}');
+
+    // Keadaan web root hosting cPanel sebelum update (masih ada CSS lama & file hot nyangkut)
+    file_put_contents($externalDocRoot.'/index.php', 'CUSTOM CPANEL INDEX');
+    file_put_contents($externalDocRoot.'/.htaccess', 'CUSTOM CPANEL HTACCESS');
+    file_put_contents($externalDocRoot.'/sw.js', 'const CACHE_NAME = "old-sw";');
+    file_put_contents($externalDocRoot.'/hot', 'http://127.0.0.1:5173');
+    file_put_contents($externalDocRoot.'/build/assets/app-OLD999.css', 'body{color:red}');
+
+    $previousDocRoot = $_SERVER['DOCUMENT_ROOT'] ?? null;
+    $_SERVER['DOCUMENT_ROOT'] = $externalDocRoot;
+
+    try {
+        $service = app(UpdateService::class);
+        $resolved = $service->resolveExternalPublicPaths();
+        expect($resolved)->toContain(realpath($externalDocRoot));
+
+        $service->syncPublicAssetsToExternalWebRoots($sourcePublic);
+
+        // Build baru tersalin bersih, hash lama & file hot terhapus, sw.js terupdate
+        expect(file_exists($externalDocRoot.'/build/assets/app-NEW123.css'))->toBeTrue()
+            ->and(file_exists($externalDocRoot.'/build/assets/app-OLD999.css'))->toBeFalse()
+            ->and(file_exists($externalDocRoot.'/hot'))->toBeFalse()
+            ->and(file_get_contents($externalDocRoot.'/sw.js'))->toBe('const CACHE_NAME = "new-sw";')
+            ->and(file_get_contents($externalDocRoot.'/build/manifest.json'))->toContain('app-NEW123.css')
+            // Custom cPanel index.php & .htaccess wajib tetap utuh
+            ->and(file_get_contents($externalDocRoot.'/index.php'))->toBe('CUSTOM CPANEL INDEX')
+            ->and(file_get_contents($externalDocRoot.'/.htaccess'))->toBe('CUSTOM CPANEL HTACCESS');
+    } finally {
+        if ($previousDocRoot === null) {
+            unset($_SERVER['DOCUMENT_ROOT']);
+        } else {
+            $_SERVER['DOCUMENT_ROOT'] = $previousDocRoot;
+        }
+        File::deleteDirectory($tempRoot);
+    }
+});
+
+test('sidebar layout switches to floating below 1024px and respects business mode routing on desktop', function () {
+    $this->seed(NavigationItemSeeder::class);
+    Cache::forget('navigation_items_grouped');
+
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+    app(BusinessModeService::class)->ensureSoloDefaults($owner->id);
+
+    $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('floating-layout')
+        ->assertSee('max-lg:hidden!', false)
+        ->assertSee('lg:hidden', false)
+        ->assertSee('speed-dial-menu', false)
+        ->assertSee('Dokumentasi')
+        ->assertSee('Pengumuman')
+        // Di Mode Solo, modul Keuangan tidak boleh mengarahkan ke finance.inbox melainkan rute Keuangan pertama yang aktif di mode ini (finance.payables)
+        ->assertDontSee(route('finance.inbox'), false)
+        ->assertSee(route('finance.payables'), false);
+
+    // Saat mengunjungi modul Penjualan di mode sidebar, sub-menu Penjualan muncul di header desktop (>= 1024px)
+    // dan navigasi floating tersedia untuk layar kecil (< 1024px)
+    $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('sales.orders.index'))
+        ->assertOk()
+        ->assertSee('Daftar Sales Order')
+        ->assertSee('speed-dial-menu', false);
+
+    // Pastikan mode floating tetap merender komponen partial floating-nav dengan normal
+    $this->actingAs($owner)
+        ->withCookie('layout_mode', 'floating')
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('floating-layout')
+        ->assertSee('speed-dial-menu', false);
 });
