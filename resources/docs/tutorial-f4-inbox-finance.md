@@ -1,92 +1,42 @@
-# 📥 Tutorial F.4 — Validasi Transaksi (Inbox Finance)
+# 📥 Tutorial F.4 — Validasi Transaksi (Inbox) & Review Pengajuan (Payables)
 
-**Durasi video:** ~12 menit | **Role:** Kepala Finance
-
----
-
-## Tujuan Tutorial
-
-Cara memvalidasi semua transaksi keuangan yang masuk ke inbox Finance — pembayaran SO dari Sales maupun tagihan PO dari Purchasing.
+**Role:** Kepala Finance, Staf Finance, Super Admin / Manager
 
 ---
 
-## Mengapa Inbox Finance Penting?
+## Tujuan
 
-Inbox Finance adalah **gerbang utama** keuangan perusahaan. Semua transaksi yang mempengaruhi saldo rekening **wajib divalidasi** di sini sebelum saldo berubah di sistem.
-
-Transaksi yang masuk ke Inbox:
-- 💰 **Pembayaran pelanggan** — diinput oleh Staf Sales
-- 🏦 **Pembayaran ke vendor** — PO yang sudah selesai
-- ↔️ **Mutasi internal** — transfer antar rekening perusahaan
+Memahami fungsi **Validasi Transaksi / Inbox Finance** (`/finance/inbox`) untuk uang masuk pelanggan serta **Hutang Pembelian / Payables** (`/finance/payables`) untuk ACC pengajuan & pembayaran ke vendor.
 
 ---
 
-## Langkah-Langkah
+## 1. Validasi Transaksi (`/finance/inbox`)
 
-### 1. Membuka Inbox Finance
+> [!NOTE]
+> Menu **Validasi Transaksi** (`/finance/inbox`) hanya muncul ketika area Keuangan didelegasikan (`Mode Tim` atau `Mode +1` dengan `delegated_finance` aktif). Pada **Mode Solo**, pembayaran langsung otomatis berstatus `verified`.
 
-1. Klik menu **KEUANGAN → Validasi Transaksi**
-2. Halaman inbox terbuka — tampil daftar transaksi yang menunggu
-
-> Badge angka merah di menu menunjukkan jumlah transaksi pending yang harus divalidasi.
-
-### 2. Memahami Tampilan Inbox
-
-Setiap item di inbox menampilkan:
-- **Tipe transaksi**: Pembayaran SO / Hutang PO / Mutasi
-- **Nominal**: Jumlah uang yang terlibat
-- **Tanggal**: Kapan transaksi diinput
-- **Diinput oleh**: Nama staf yang menginput
-- **Status**: Menunggu / Divalidasi / Ditolak
-
-### 3. Mereview Detail Transaksi
-
-1. Klik transaksi yang ingin di-review
-2. Modal detail terbuka, tampil:
-   - **Bukti transfer** (gambar/PDF yang diupload Sales)
-   - **Nomor SO / PO** yang terkait
-   - **Nama pelanggan / vendor**
-   - **Rekening tujuan**
-   - **Catatan dari Sales / Purchasing**
-
-### 4. Memvalidasi (Menyetujui) Transaksi
-
-Jika bukti transfer valid dan sesuai:
-
-1. Klik tombol **✓ Validasi**
-2. Pilih **Akun Keuangan** yang menerima/mengeluarkan dana
-   - Contoh: "BCA - Rekening Operasional"
-3. Konfirmasi
-4. **Saldo akun otomatis bertambah/berkurang**
-5. Transaksi tercatat di **Buku Besar** (Ledger)
-
-### 5. Menolak Transaksi
-
-Jika bukti tidak valid atau ada ketidaksesuaian:
-
-1. Klik tombol **✗ Tolak**
-2. Masukkan **Alasan Penolakan** (wajib)
-3. Klik **Konfirmasi**
-4. Notifikasi dikirim ke Staf Sales/Purchasing untuk koreksi
+Transaksi pembayaran bertipe `pending` (bukti transfer pelanggan dari Sales atau pengajuan bayar `PurchasePayment` berstatus `pending`) masuk ke sini:
+1. Buka **KEUANGAN → Validasi Transaksi** (`/finance/inbox`).
+2. Periksa nominal, nomor SO/PO, rekening tujuan/sumber, serta foto bukti transfer.
+3. Pilih aksi:
+   - **✓ Validasi / Setujui**: Mengubah status menjadi `verified`, memperbarui saldo **Akun Keuangan**, dan mencatat mutasi ke **Buku Besar** (`/finance/ledger`).
+   - **✗ Tolak**: Mengisi alasan penolakan agar penginput mengetahui sebabnya dan dapat mengirim ulang bukti yang valid.
 
 ---
 
-## Skenario Umum
+## 2. Review Pengajuan & Pembayaran Vendor (`/finance/payables`)
 
-| Skenario | Aksi Finance |
-|----------|-------------|
-| Pelanggan transfer, bukti jelas | ✓ Validasi → pilih rekening penerima |
-| Bukti buram/tidak terbaca | ✗ Tolak → minta foto ulang ke Sales |
-| Nominal tidak sesuai SO | ✗ Tolak → klarifikasi ke Sales |
-| PO vendor sudah selesai | ✓ Validasi → catat hutang terbayar |
+Halaman **Hutang Pembelian** (`/finance/payables`) memiliki dua peran utama:
 
----
+### A. Kolom `Menunggu ACC` (Review Pengajuan)
+Jika `require_purchase_approval = ON`, PO Pembelian maupun SPK Jasa Produksi (`GUNJAS-*`) masuk ke kolom `Menunggu ACC`. Modal review secara otomatis menyesuaikan tampilan berdasarkan jenis dokumen:
+- **PO Pembelian (`PO-*`)**: Menampilkan detail barang dibeli, harga satuan, **Ongkos Kirim**, **Diskon Global**, **Pajak/PPN**, estimasi tiba, serta tombol **`Setujui PO`** / **`Tolak PO`**.
+- **SPK Produksi / Maklon (`GUNJAS-*`)**: Menampilkan daftar **Order Produksi (WO)** & fase terkait, rincian biaya jasa, serta tombol **`Setujui SPK`** / **`Tolak SPK`**.
 
-## Yang Perlu Diperhatikan
-
-- Validasi yang sudah dilakukan **tidak bisa di-undo** kecuali oleh Super Admin
-- Selalu cocokkan nominal di bukti dengan yang tertera di sistem
-- Jika ragu, hubungi Staf Sales atau Purchasing untuk klarifikasi **sebelum** memvalidasi
+### B. Pencairan & Catat Pembayaran Vendor
+1. Klik kartu PO/SPK pada kolom **Belum Dibayar** atau **Dibayar Sebagian**.
+2. Buka tab **Catat Pembayaran**, isi nominal (maksimal sebesar sisa hutang), pilih rekening sumber dana (sistem otomatis menolak rekening dengan saldo kurang), tanggal, catatan, dan bukti transfer.
+3. Klik **Proses & Catat Jurnal** — pembayaran langsung berstatus `verified`, memotong saldo kas/bank, dan tercatat di Buku Besar.
 
 ---
 

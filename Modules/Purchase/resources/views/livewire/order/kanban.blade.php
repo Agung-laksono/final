@@ -9,17 +9,28 @@ title('Kanban Purchase Order (PO)');
 
 // Definisi Kolom Kanban untuk PO
 state([
-    'columns' => [
-        'draft' => ['title' => 'Draft / Konsep', 'color' => 'zinc'],
-        'pending_approval' => ['title' => 'Menunggu ACC Finance', 'color' => 'orange'],
-        'processing' => ['title' => 'Diproses Vendor', 'color' => 'blue'],
-        'partially_received' => ['title' => 'Diterima Sebagian', 'color' => 'indigo'],
-        'completed' => ['title' => 'Selesai', 'color' => 'emerald'],
-        'void' => ['title' => 'Dibatalkan (Void)', 'color' => 'red'],
-        'rejected' => ['title' => 'Ditolak Finance', 'color' => 'rose'],
-        'archived' => ['title' => 'Arsip', 'color' => 'slate'],
-        'merged' => ['title' => 'Digabungkan', 'color' => 'zinc'],
-    ],
+    'columns' => function () {
+        $cols = [
+            'draft' => ['title' => 'Draft / Konsep', 'color' => 'zinc'],
+        ];
+        if (requires_purchase_approval()) {
+            $cols['pending_approval'] = ['title' => 'Menunggu ACC Finance', 'color' => 'orange'];
+        }
+        $cols += [
+            'processing' => ['title' => 'Diproses Vendor', 'color' => 'blue'],
+            'partially_received' => ['title' => 'Diterima Sebagian', 'color' => 'indigo'],
+            'completed' => ['title' => 'Selesai', 'color' => 'emerald'],
+        ];
+        if (!is_solo_mode()) {
+            $cols += [
+                'void' => ['title' => 'Dibatalkan (Void)', 'color' => 'red'],
+                'rejected' => ['title' => 'Ditolak Finance', 'color' => 'rose'],
+                'archived' => ['title' => 'Arsip', 'color' => 'slate'],
+                'merged' => ['title' => 'Digabungkan', 'color' => 'zinc'],
+            ];
+        }
+        return $cols;
+    },
     'transparent_columns' => false,
     'search' => '',
     'viewMode' => session('po_view_mode', 'kanban'),
@@ -291,7 +302,7 @@ on([
                                 }
                             @endphp
                             <div wire:key="po-{{ $po->id }}" 
-                                 @click="activeId = '{{ $po->id }}'; $dispatch('open-detail-modal', { orderId: {{ $po->id }} })"
+                                 @click="activeId = '{{ $po->id }}'; $dispatch('open-purchase-detail-modal', { orderId: {{ $po->id }} })"
                                  :class="{ 'opacity-50 pointer-events-none animate-pulse grayscale': processingId == '{{ $po->id }}' }"
                                  class="bg-white dark:bg-zinc-800 p-2 rounded-lg shadow-sm border transition-all duration-200 active:scale-[0.98] active:shadow-none {{ $statusKey === 'void' ? 'border-red-400 dark:border-red-500 bg-red-50/30 dark:bg-red-900/10' : ($isCustom ? 'border-amber-400 dark:border-amber-500 shadow-amber-500/20 hover:-translate-y-0.5 hover:border-amber-500 hover:shadow-amber-500/30' : 'border-zinc-200 dark:border-zinc-700 hover:-translate-y-0.5 hover:shadow-sm hover:border-'.$column['color'].'-400 dark:hover:border-'.$column['color'].'-500') }} group relative cursor-pointer flex flex-col gap-1.5">
                                 {{-- Header Card --}}
@@ -453,7 +464,7 @@ on([
         
                         <flux:table.rows>
                             @forelse($this->tableOrders as $order)
-                                <flux:table.row :key="$order->id" class="cursor-pointer hover:bg-zinc-50/80 dark:hover:bg-zinc-800/50 transition-colors" x-on:click="$dispatch('open-detail-modal', { orderId: {{ $order->id }} })">
+                                <flux:table.row :key="$order->id" class="cursor-pointer hover:bg-zinc-50/80 dark:hover:bg-zinc-800/50 transition-colors" x-on:click="$dispatch('open-purchase-detail-modal', { orderId: {{ $order->id }} })">
                                     <flux:table.cell>
                                         <div class="pl-2 sm:pl-4 flex items-center gap-2">
                                             <div class="font-medium text-sm text-zinc-900 dark:text-zinc-100 whitespace-nowrap flex items-center gap-1.5">
@@ -509,7 +520,7 @@ on([
                                             @php $col = $columns[$order->status]; @endphp
                                             <flux:badge size="sm" color="{{ $col['color'] }}">{{ $col['title'] }}</flux:badge>
                                         @elseif(in_array($order->status, ['cancelled', 'rejected']))
-                                            <flux:badge size="sm" color="{{ $columns['void']['color'] }}">{{ $order->status === 'rejected' ? 'Ditolak' : 'Dibatalkan' }}</flux:badge>
+                                            <flux:badge size="sm" color="{{ $columns['void']['color'] ?? 'red' }}">{{ $order->status === 'rejected' ? 'Ditolak' : 'Dibatalkan' }}</flux:badge>
                                         @else
                                             <flux:badge size="sm" color="zinc">{{ $order->status }}</flux:badge>
                                         @endif

@@ -13,10 +13,30 @@ new class extends Component {
     public $step5_done = false; // Customers & Vendors
 
     public function mount() {
+        if (is_solo_mode()) {
+            app(\App\Services\BusinessModeService::class)->ensureSoloDefaults(auth()->id());
+        }
         $this->checkProgress();
     }
 
     public function checkProgress() {
+        if (is_solo_mode()) {
+            // Mode Solo: cukup 3 langkah cepat karena Gudang/Brand/Kas default sudah disiapkan otomatis
+            $this->step1_done = \App\Models\Brand::query()->exists() && \App\Models\Setting::where('key', 'pwa_name')->exists();
+            $this->step2_done = DB::table('items')->exists();
+            $this->step3_done = DB::table('sales_orders')->exists() || DB::table('customers')->exists();
+            $this->step4_done = true;
+            $this->step5_done = true;
+
+            $completed = 0;
+            if ($this->step1_done) $completed++;
+            if ($this->step2_done) $completed++;
+            if ($this->step3_done) $completed++;
+
+            $this->progress = ($completed / 3) * 100;
+            return;
+        }
+
         // Step 1: PWA & Profil
         $this->step1_done = \App\Models\Setting::where('key', 'pwa_name')->exists() || DB::table('users')->count() > 1;
         
@@ -47,28 +67,29 @@ new class extends Component {
 
 <div>
     @if($progress < 100)
-    <div class="mb-6">
-        <flux:card class="bg-gradient-to-br from-indigo-50 to-white dark:from-zinc-800 dark:to-zinc-900 border-indigo-100 dark:border-zinc-700 shadow-sm">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h2 class="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-                        <flux:icon.rocket-launch class="w-5 h-5 text-indigo-500" />
-                        Panduan Mulai Cepat (Setup)
-                    </h2>
-                    <p class="text-sm text-zinc-500 mt-1">Selesaikan langkah-langkah di bawah ini untuk mulai menggunakan aplikasi.</p>
-                </div>
-                <div class="w-full sm:w-48">
-                    <div class="flex justify-between text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                        <span>Progres Setup</span>
-                        <span>{{ round($progress) }}%</span>
-                    </div>
-                    <div class="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-2 overflow-hidden">
-                        <div class="bg-indigo-500 h-2 rounded-full transition-all duration-500 ease-out" style="width: {{ $progress }}%"></div>
-                    </div>
+    <div x-data="{ expanded: false }" class="rounded-xl border border-indigo-200 dark:border-indigo-800/50 bg-gradient-to-br from-indigo-50/90 to-white dark:from-zinc-800 dark:to-zinc-900 shadow-xs overflow-hidden">
+        <div @click="expanded = !expanded" class="px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-indigo-50/70 dark:hover:bg-zinc-800/80 transition-colors">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-8 h-8 rounded-lg bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <flux:icon.rocket-launch class="w-4 h-4" />
+                </span>
+                <div class="min-w-0">
+                    <div class="text-xs sm:text-sm font-bold text-zinc-900 dark:text-white truncate">Panduan Setup Awal</div>
+                    <div class="text-[11px] text-zinc-500 dark:text-zinc-400">Progres kelengkapan sistem {{ round($progress) }}%</div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <div class="flex items-center gap-2.5 shrink-0">
+                <div class="hidden sm:block w-28 bg-zinc-200 dark:bg-zinc-700 rounded-full h-1.5 overflow-hidden">
+                    <div class="bg-indigo-500 h-1.5 rounded-full transition-all duration-500" style="width: {{ $progress }}%"></div>
+                </div>
+                <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400 sm:hidden">{{ round($progress) }}%</span>
+                <flux:icon.chevron-down class="w-4 h-4 text-zinc-400 transition-transform duration-200" ::class="expanded ? 'rotate-180' : ''" />
+            </div>
+        </div>
+
+        <div x-show="expanded" x-collapse x-cloak class="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-1 border-t border-indigo-100 dark:border-zinc-700">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
                 <!-- Step 1 -->
                 <div class="flex flex-col p-4 rounded-xl border {{ $step1_done ? 'bg-indigo-50/50 border-indigo-200 dark:bg-indigo-500/10 dark:border-indigo-500/20' : 'bg-white border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700' }} transition-colors relative group">
                     <div class="flex items-center gap-3 mb-2">
@@ -169,7 +190,7 @@ new class extends Component {
                     @endif
                 </div>
             </div>
-        </flux:card>
+        </div>
     </div>
     @endif
 </div>

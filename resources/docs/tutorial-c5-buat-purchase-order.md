@@ -1,83 +1,44 @@
-# 🏭 Tutorial C.5 — Membuat Purchase Order (PO)
+# 🏭 Tutorial C.5 — Membuat & Mengelola Purchase Order (PO)
 
-**Durasi video:** ~15 menit | **Role:** Staf Purchasing, Kepala Purchasing
+**Role:** Staf Purchasing, Kepala Purchasing, Super Admin / Manager
 
 ---
 
-## Tujuan Tutorial
+## Tujuan
 
-Cara membuat Purchase Order lengkap dari nol hingga siap dikirim ke vendor.
+Cara membuat Purchase Order (PO) ke vendor melalui `/purchase/orders/create`, memantau statusnya di Kanban `/purchase/orders`, hingga menerima barang dan mencatat pembayaran.
 
 ---
 
 ## Langkah-Langkah
 
 ### 1. Membuka Form Buat PO
+1. Klik menu **PEMBELIAN → Buat PO Baru** (`/purchase/orders/create`), atau proses item dari **Daftar Permintaan** (`/purchase/queues`).
+2. Pilih **Vendor / Supplier**, isi **Tanggal Order** dan **Estimasi Tiba**. Nomor PO (`PO-*`) di-generate otomatis oleh sistem.
 
-1. Klik menu **PEMBELIAN → Buat PO Baru**
-2. Form pembuatan PO terbuka
+### 2. Menambah Barang ke PO
+1. Cari barang lewat kolom pencarian atau buka modal **Galeri** (mendukung multi-pilih serta tambah barang baru inline).
+2. Isi per item:
+   - **Jumlah (Qty)** dan **Harga Beli Satuan** (otomatis mengisi harga terakhir barang bila tersedia)
+   - **Catatan Item** serta atribut/lampiran khusus jika barang bersifat **Custom**
+3. Pada bagian ringkasan biaya, isi jika ada:
+   - **Ongkos Kirim (`shipping_fee`)**
+   - **Diskon Global (`discount`)**
+   - **Pajak / PPN (`tax`)**
 
-### 2. Mengisi Data PO
+### 3. Menyimpan / Merilis PO
+- **Simpan Draft**: PO masuk kolom `Draft / Konsep` dan masih bisa diedit atau diarsipkan.
+- **Kirim / Rilis PO**:
+  - Jika `require_purchase_approval = ON` (dan area Purchasing didelegasikan): PO berstatus **`Menunggu ACC Finance`** untuk direview di `/finance/payables`.
+  - Jika Mode Solo atau approval nonaktif: PO langsung berstatus **`Diproses Vendor`**.
 
-#### Header PO
-
-| Field | Keterangan |
-|-------|-----------|
-| **Vendor** | Pilih dari daftar vendor (ada avatar/logo vendor) |
-| **Tanggal PO** | Tanggal pembuatan (otomatis hari ini) |
-| **Estimasi Datang** | Perkiraan tanggal barang tiba |
-| **Nomor PO** | Otomatis di-generate sistem |
-| **Catatan** | Instruksi khusus ke vendor |
-
-#### Menambah Item Barang
-
-1. Klik **+ Tambah Item**
-2. Cari dan pilih barang dari daftar
-3. Isi detail per item:
-   - **Jumlah** yang dipesan
-   - **Satuan** (sesuai satuan barang)
-   - **Harga Satuan** (format Rupiah otomatis)
-   - **Diskon** per item (opsional)
-4. Ulangi untuk setiap item yang dipesan
-
-> **Tips**: Harga beli terakhir otomatis terisi dari riwayat harga barang. Ubah jika harga berubah dari vendor.
-
-#### Total & Ringkasan
-
-- **Sub-total** per item dihitung otomatis
-- **Total PO** = jumlah semua item (dikurangi diskon)
-- Format angka dalam **Rupiah** (Rp 1.500.000)
-
-### 3. Menyimpan PO
-
-**Pilihan penyimpanan:**
-
-| Tombol | Status | Keterangan |
-|--------|--------|-----------|
-| **Simpan Draft** | Draft | Belum dikirim ke vendor, masih bisa diedit |
-| **Kirim ke Vendor** | Dikirim | PO final, tidak bisa diedit besar |
-
-### 4. Setelah PO Dibuat
-
-PO muncul di **Kanban Purchase Order** (`purchase.orders.kanban`) di kolom:
-- **Draft** — jika disimpan sebagai draft
-- **Dikirim** — jika langsung dikirmkan
-
----
-
-## Alur Lanjutan
-
-Setelah PO dibuat:
-1. Vendor konfirmasi → PO pindah ke kolom **Dikonfirmasi**
-2. Barang datang → Staf Gudang lakukan **Penerimaan Fisik**
-3. Finance catat **Hutang Pembelian** berdasarkan PO ini
-
----
-
-## Yang Perlu Diperhatikan
-
-- PO yang sudah berstatus **Dikirim** tidak bisa diubah item-nya — buat **Addendum** jika ada perubahan
-- Pastikan vendor sudah ada di **Master Data Vendor** sebelum membuat PO
+### 4. Mengelola PO di Kanban `/purchase/orders`
+Klik kartu PO untuk membuka **Modal Detail PO**:
+- **Terima Barang**: Membuka modal penerimaan fisik barang dari vendor.
+- **Gabungkan PO (Merge)** & **Batalkan (Void)**: Tersedia di menu lanjutan (`...`) bagi `Kepala Purchasing` / `Manager` / `Super Admin` / pemegang izin `purchase.approve.update`.
+- **Pembayaran PO**:
+  - Di **Mode Solo** (dan **Mode +1** bagi Owner/Manager sebelum area Finance didelegasikan), muncul ringkasan `Terbayar / Sisa Hutang` dan tombol **Bayar** langsung di modal detail PO yang langsung memotong saldo kas dan mencatat mutasi buku besar.
+  - Di **Mode Tim** (`delegated_finance = true`), seluruh pembayaran PO dilakukan terpusat melalui **KEUANGAN → Hutang Pembelian** (`/finance/payables`).
 
 ---
 

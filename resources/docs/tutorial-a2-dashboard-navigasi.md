@@ -1,70 +1,43 @@
 # 🏠 Tutorial A.2 — Dashboard Utama & Navigasi Menu
 
-**Durasi video:** ~7 menit | **Role:** Semua pengguna (demo pakai Manager)
+**Role:** Semua pengguna
 
 ---
 
-## Tujuan Tutorial
+## Tujuan
 
-Memperkenalkan tampilan dashboard dan cara berpindah antar modul menggunakan navigasi menu.
+Memahami tampilan Dashboard sesuai Mode Usaha dan role pengguna, serta cara berpindah antar modul melalui navigasi menu.
 
 ---
 
-## Langkah-Langkah
+## 1. Tampilan Dashboard Utama (`/dashboard`)
 
-### 1. Tampilan Dashboard Utama
+Tampilan halaman Dashboard otomatis menyesuaikan mode operasional dan peran Anda:
+- **Mode Solo**: Menampilkan **Kokpit Usaha (`solo-cockpit`)** sebagai pusat kendali cepat untuk pesanan aktif, status stok/produksi/pembelian, eksekusi pengiriman, dan pencatatan pembayaran tanpa berpindah banyak halaman.
+- **Mode Bertahap (+1) & Mode Tim Penuh**: Menampilkan dashboard sesuai area kerja dan widget ringkasan sesuai role pengguna (`Super Admin`, `Manager`, `Gudang`, `Sales`, `Finance`, `Produksi`, `Purchasing`).
 
-Setelah login, Anda langsung masuk ke **Dashboard Utama** (`/dashboard`).
+---
 
-Dashboard menampilkan:
-- **Widget ringkasan** — total SO aktif, PO berjalan, stok menipis, dll
-- **Grafik tren** — penjualan, pembelian, produksi dalam periode tertentu
-- **Alert penting** — item yang butuh tindakan segera
+## 2. Navigasi Menu Utama
 
-> **Catatan**: Widget yang tampil berbeda-beda tergantung role Anda. Kepala Finance melihat data keuangan, Kepala Gudang melihat data stok, dst.
-
-### 2. Navigasi Menu Utama
-
-Klik ikon **hamburger** atau nama aplikasi di pojok kiri atas untuk membuka **megamenu navigasi**.
-
-Menu dikelompokkan per divisi:
-- **INVENTORY** — Gudang & stok barang
-- **PEMBELIAN** — Purchase Order & vendor
-- **PRODUKSI** — Work Order & resep
-- **PENJUALAN** — Sales Order & pelanggan
+Buka navigasi menu utama (sidebar / menu mengambang) untuk berpindah antar divisi:
+- **INVENTORY** — Gudang & Lokasi, Data Barang, Dashboard Inventory, Permintaan Barang, Transfer Barang, Mutasi, Opname *(ditambah Alokasi Kedatangan, Penerimaan Fisik QC, Pemenuhan Produksi, dan Pengiriman Penjualan saat area Gudang didelegasikan)*
+- **PEMBELIAN** — Data Vendor, Buat PO Baru, Daftar Purchase Order, Daftar Permintaan, Dashboard Pembelian, Retur Pembelian
+- **PRODUKSI** — Resep Produksi, Daftar Produksi *(muncul saat Produksi aktif)*
+- **PENJUALAN** — Data Pelanggan, Daftar Penawaran, Buat SO Baru, Daftar Sales Order, Retur Penjualan
 - **KOMUNIKASI** — Chat WhatsApp
-- **KEUANGAN** — Finance & laporan
-- **LAINNYA** — Pengaturan, artikel, dll
+- **KEUANGAN** — Dashboard Keuangan, Piutang, Hutang Pembelian *(ditambah Validasi Transaksi & Mutasi Internal saat area Finance didelegasikan)*
+- **LAINNYA** — Dashboard Utama, Artikel Dokumen, Pengaturan Aplikasi, Dokumentasi (`/docs`)
 
-> **Tips**: Perhatikan **badge angka merah** di samping nama menu — itu menunjukkan jumlah item yang butuh tindakan Anda sekarang.
-
-### 3. Badge Notifikasi di Menu
-
-Badge otomatis muncul ketika ada:
-- SO baru menunggu approval (untuk Kepala Sales)
-- PO yang perlu diproses (untuk Purchasing)
-- Transaksi finance perlu divalidasi (untuk Finance)
-- Permintaan barang masuk (untuk Gudang)
-
-### 4. Mengubah Tema (Gelap / Terang)
-
-1. Klik ikon **profil** di pojok kanan atas
-2. Klik **Appearance** (Tampilan)
-3. Pilih mode **Light**, **Dark**, atau **System** (ikuti tema OS)
-
-### 5. Menginstal Aplikasi sebagai PWA di HP
-
-1. Buka aplikasi di browser HP (Chrome/Safari)
-2. Muncul prompt **"Tambahkan ke Layar Utama"** → ketuk **Tambahkan**
-3. Atau: buka menu browser → ketuk **Install App**
-4. Ikon aplikasi muncul di layar utama HP
+> [!TIP]
+> **Badge Angka Merah** pada menu menandakan jumlah item yang sedang membutuhkan tindakan Anda (misalnya SO menunggu approval, antrean transaksi di Inbox Finance, atau permintaan barang baru). Menu yang tidak diizinkan untuk role Anda atau disembunyikan oleh Mode Solo/+1 otomatis tidak ditampilkan.
 
 ---
 
-## Yang Perlu Diperhatikan
+## 3. Mengubah Tema (Light / Dark / System) & PWA
 
-- Tampilan navigasi berbeda per role — menu yang tidak ada aksesnya tidak ditampilkan
-- Refresh halaman jika badge tidak update setelah melakukan aksi
+1. Buka menu **Pengaturan Aplikasi → Tampilan** (`/settings/appearance`) untuk memilih mode **Light**, **Dark**, atau **System**.
+2. Aplikasi mendukung **PWA (Progressive Web App)** sehingga dapat diinstal ke layar utama HP/desktop melalui tombol **Install App / Tambahkan ke Layar Utama** pada browser.
 
 ---
 

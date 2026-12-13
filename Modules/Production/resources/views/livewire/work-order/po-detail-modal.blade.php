@@ -18,7 +18,20 @@ state([
     'payment_notes' => '',
 ]);
 
+$canManageSpkPayment = computed(function () {
+    $user = auth()->user();
+    if (! $user || is_area_delegated('finance')) {
+        return false;
+    }
+
+    return $user->hasAnyRole(['Super Admin', 'Manager']) || $user->can('finance.payables.create');
+});
+
 $accounts = computed(function () {
+    if (! $this->canManageSpkPayment) {
+        return collect();
+    }
+
     return \Modules\Finance\Models\FinanceAccount::where('is_active', true)->get();
 });
 
@@ -60,10 +73,11 @@ updated(['payment_amount' => function ($value) {
 $loadData = function ($poId) {
     $this->po = PurchaseOrder::with(['vendor', 'items.item', 'payments.creator'])->find($poId);
     $this->payment_amount = $this->remainingBalance;
+    $this->payment_date = date('Y-m-d');
 };
 
 $addPayment = function () {
-    abort_unless(auth()->user()->can('purchase.order.update'), 403);
+    abort_unless($this->canManageSpkPayment, 403);
     
     $rules = [
         'payment_amount' => 'required|numeric|min:1|max:' . $this->remainingBalance,
@@ -247,10 +261,12 @@ $cancelSPK = function () {
                         <flux:icon.clipboard-document-list class="w-4 h-4" />
                         Rincian Pekerjaan & Panduan
                     </button>
-                    <button @click="tab = 'pembayaran'" :class="tab === 'pembayaran' ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'" class="whitespace-nowrap px-4 py-2 border-b-2 font-bold text-sm transition-colors flex items-center gap-2">
-                        <flux:icon.currency-dollar class="w-4 h-4" />
-                        Pembayaran & Keuangan
-                    </button>
+                    @if($this->canManageSpkPayment)
+                        <button @click="tab = 'pembayaran'" :class="tab === 'pembayaran' ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'" class="whitespace-nowrap px-4 py-2 border-b-2 font-bold text-sm transition-colors flex items-center gap-2">
+                            <flux:icon.currency-dollar class="w-4 h-4" />
+                            Pembayaran & Keuangan
+                        </button>
+                    @endif
                 </div>
 
                 <!-- TAB 1: DASHBOARD -->
@@ -278,30 +294,32 @@ $cancelSPK = function () {
                     </div>
 
                     <!-- Progress & Summary -->
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
-                            <span class="text-zinc-500 text-sm">Total Tagihan</span><br>
-                            <strong class="text-xl text-zinc-900 dark:text-zinc-100">Rp {{ number_format($this->po->total_amount, 0, ',', '.') }}</strong>
-                        </div>
-                        <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
-                            <span class="text-zinc-500 text-sm">Sudah Dibayar</span><br>
-                            <strong class="text-xl text-emerald-600">Rp {{ number_format($this->totalPaid, 0, ',', '.') }}</strong>
-                        </div>
-                        <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
-                            <span class="text-zinc-500 text-sm">Sisa Utang</span><br>
-                            <strong class="text-xl text-red-600">Rp {{ number_format($this->remainingBalance, 0, ',', '.') }}</strong>
-                        </div>
-                        
-                        <div class="col-span-1 md:col-span-3">
-                            <div class="flex justify-between text-xs text-zinc-500 mb-1">
-                                <span>Progress Pembayaran</span>
-                                <span>{{ number_format($this->paymentProgress, 1) }}%</span>
+                    @if($this->canManageSpkPayment)
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                                <span class="text-zinc-500 text-sm">Total Tagihan</span><br>
+                                <strong class="text-xl text-zinc-900 dark:text-zinc-100">Rp {{ number_format($this->po->total_amount, 0, ',', '.') }}</strong>
                             </div>
-                            <div class="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-2.5">
-                                <div class="bg-emerald-500 h-2.5 rounded-full transition-all duration-500" style="width: {{ $this->paymentProgress }}%"></div>
+                            <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                                <span class="text-zinc-500 text-sm">Sudah Dibayar</span><br>
+                                <strong class="text-xl text-emerald-600">Rp {{ number_format($this->totalPaid, 0, ',', '.') }}</strong>
+                            </div>
+                            <div class="bg-zinc-50 dark:bg-zinc-800/30 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                                <span class="text-zinc-500 text-sm">Sisa Utang</span><br>
+                                <strong class="text-xl text-red-600">Rp {{ number_format($this->remainingBalance, 0, ',', '.') }}</strong>
+                            </div>
+                            
+                            <div class="col-span-1 md:col-span-3">
+                                <div class="flex justify-between text-xs text-zinc-500 mb-1">
+                                    <span>Progress Pembayaran</span>
+                                    <span>{{ number_format($this->paymentProgress, 1) }}%</span>
+                                </div>
+                                <div class="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-2.5">
+                                    <div class="bg-emerald-500 h-2.5 rounded-full transition-all duration-500" style="width: {{ $this->paymentProgress }}%"></div>
+                                </div>
                             </div>
                         </div>
-                    </div>
+                    @endif
 
                     <div class="text-sm bg-blue-50 dark:bg-blue-900/20 p-5 rounded-xl border border-blue-200 dark:border-blue-800/50">
                         <div class="flex items-center gap-2 mb-3">
@@ -382,6 +400,7 @@ $cancelSPK = function () {
                     </div>
                 </div>
 
+                @if($this->canManageSpkPayment)
                 <!-- TAB 3: PEMBAYARAN -->
                 <div x-show="tab === 'pembayaran'" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" style="display: none;">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -475,6 +494,7 @@ $cancelSPK = function () {
                         </div>
                     </div>
                 </div>
+                @endif
 
             </div>
 

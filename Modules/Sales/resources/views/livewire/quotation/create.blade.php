@@ -374,7 +374,7 @@ $saveCart = function ($cartData) {
 };
 ?>
 
-<div class="xl:max-w-7xl xl:mx-auto" x-data="cartSystem({ customer: @entangle('selected_customer') })" 
+<div class="xl:max-w-7xl xl:mx-auto" x-data="quotationCartSystem({ customer: @entangle('selected_customer') })" 
      @clear-cart.window="items = []; calculateTax(); window.dispatchEvent(new CustomEvent('cart-cleared'));"
      @item-selected.window="addItem($event.detail.item)" 
      @customer-selected.window="customer = $event.detail.customer; $wire.customer_id = customer.id"
@@ -1229,8 +1229,8 @@ $saveCart = function ($cartData) {
     </flux:modal>
 
     <script>
-    const initSalesCart = () => {
-        Alpine.data('cartSystem', (config) => ({
+    window.initQuotationCart = () => {
+        Alpine.data('quotationCartSystem', (config) => ({
             step: 0,
             customer: config.customer,
             items: @json($items),
@@ -1422,23 +1422,21 @@ $saveCart = function ($cartData) {
         }));
     };
 
-    if (!window.hasRegisteredSalesCart) {
-        window.hasRegisteredSalesCart = true;
-        if (window.Alpine) {
-            initSalesCart();
-        } else {
-            document.addEventListener('alpine:init', initSalesCart);
-        }
+    if (window.Alpine) {
+        window.initQuotationCart();
+    } else if (!window.hasRegisteredQuotationCartListener) {
+        window.hasRegisteredQuotationCartListener = true;
+        document.addEventListener('alpine:init', () => window.initQuotationCart());
     }
     
-    if (!window.hasSetupSalesListeners) {
-        window.hasSetupSalesListeners = true;
+    if (!window.hasSetupQuotationListeners) {
+        window.hasSetupQuotationListeners = true;
         
-        let setupSalesListeners = () => {
+        let setupQuotationListeners = () => {
             Livewire.on('customizer-saved', (data) => {
                 let detail = data[0];
                 let index = detail.index;
-                let cartElement = document.querySelector('[x-data^="cartSystem"]');
+                let cartElement = document.querySelector('[x-data^="quotationCartSystem"]');
                 if (cartElement) {
                     let cart = Alpine.$data(cartElement);
                     if (cart && cart.items[index]) {
@@ -1451,7 +1449,7 @@ $saveCart = function ($cartData) {
             
             Livewire.on('add-variant-to-cart', (data) => {
                 let detail = data[0];
-                let cartElement = document.querySelector('[x-data^="cartSystem"]');
+                let cartElement = document.querySelector('[x-data^="quotationCartSystem"]');
                 if (cartElement) {
                     let cart = Alpine.$data(cartElement);
                     if (cart) {
@@ -1465,9 +1463,9 @@ $saveCart = function ($cartData) {
         };
 
         if (window.Livewire) {
-            setupSalesListeners();
+            setupQuotationListeners();
         } else {
-            document.addEventListener('livewire:initialized', setupSalesListeners);
+            document.addEventListener('livewire:initialized', setupQuotationListeners);
         }
     }
     </script>

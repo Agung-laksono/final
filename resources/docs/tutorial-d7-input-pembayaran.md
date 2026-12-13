@@ -1,77 +1,41 @@
-# 💳 Tutorial D.7 — Input Pembayaran & Bukti Transfer
+# 💳 Tutorial D.7 — Input Pembayaran Pelanggan & Bukti Transfer
 
-**Durasi video:** ~10 menit | **Role:** Staf Sales, Kepala Sales
+**Role:** Staf Sales, Kepala Sales, Finance, Super Admin / Manager
 
 ---
 
-## Tujuan Tutorial
+## Tujuan
 
-Cara menginput pembayaran dari pelanggan dan mengupload bukti transfer setelah SO selesai dikirim.
+Cara mencatat pembayaran pelanggan (DP, cicilan, maupun pelunasan) pada Sales Order dan memahami status **Tervalidasi** vs **Pending Verifikasi**.
 
 ---
 
 ## Langkah-Langkah
 
-### 1. Kapan Input Pembayaran Dilakukan?
+### 1. Membuka Modal Pembayaran SO
+1. Buka **PENJUALAN → Daftar Sales Order** (`/sales/orders`) — atau langsung dari **Kokpit Usaha** di Mode Solo.
+2. Klik pesanan → buka **Modal Detail SO** → klik tombol **Bayar**, atau buka melalui `/finance/receivables`.
 
-Input pembayaran dilakukan **setelah pelanggan mentransfer**, biasanya:
-- Saat barang sudah dikirim (untuk pembayaran setelah terima)
-- Saat SO dibuat (untuk pembayaran di muka / DP)
-- Cicilan ke-N sesuai jadwal
+### 2. Mengisi Form Catat Pembayaran
+1. Pilih tab **Catat Pembayaran**.
+2. Isi data berikut:
+   - **Nominal Bayar**: Jumlah yang dibayar pelanggan (maksimal sebesar sisa tagihan).
+   - **Metode Bayar**: Transfer / Tunai / lainnya.
+   - **Rekening Tujuan**: Rekening kas/bank penerima (difilter sesuai brand & hak akses role).
+   - **Tanggal Pembayaran**.
+   - **Bukti Transfer**: Upload gambar struk/bukti transfer (format gambar **JPG/PNG/WEBP**, maksimal **2MB** via cropper).
+   - **Catatan**: Keterangan DP / cicilan / pelunasan (opsional).
+3. Klik simpan.
 
-### 2. Membuka Modal Pembayaran
+### 3. Memahami Status Pembayaran
+Di tab **Riwayat Pembayaran** serta header Detail/Approval SO, sistem selalu memisahkan nominal:
+- **Tervalidasi (`verified`)**: Uang yang sudah sah masuk ke kas dan memotong sisa tagihan resmi.
+- **Pending Verifikasi (`pending`)**: Bukti sudah diupload dan sedang menunggu pengecekan Finance (tidak langsung dianggap lunas sebelum divalidasi).
+- **Ditolak (`rejected`)**: Disertai alasan penolakan dari Finance.
 
-1. Buka **Daftar Sales Order** → cari SO yang bersangkutan
-2. Klik SO → buka **Modal Detail SO**
-3. Di bagian bawah modal → klik tombol **💳 Input Pembayaran**
-
-### 3. Mengisi Form Pembayaran
-
-| Field | Keterangan |
-|-------|-----------|
-| **Jumlah Bayar** | Nominal yang ditransfer pelanggan (format Rupiah) |
-| **Tanggal Bayar** | Tanggal transfer dari pelanggan |
-| **Metode Bayar** | Transfer Bank, Tunai, QRIS, dll |
-| **Bank / Rekening** | Rekening tujuan pelanggan mentransfer |
-| **Bukti Transfer** | Upload foto/screenshot struk transfer |
-| **Catatan** | Keterangan tambahan (opsional) |
-
-> **Upload Bukti**: Klik area upload → pilih foto dari galeri HP atau file dari komputer. Format: JPG, PNG, PDF. Ukuran maks 5MB.
-
-### 4. Menyimpan Pembayaran
-
-- Klik **Simpan Pembayaran**
-- Status pembayaran: **Menunggu Validasi Finance**
-- Notifikasi otomatis dikirim ke tim **Keuangan (Finance)**
-
-### 5. Melihat Status Pembayaran
-
-Di **Detail SO** → tab **Pembayaran**:
-- Riwayat semua pembayaran untuk SO ini
-- Status tiap pembayaran: Menunggu / Divalidasi / Ditolak
-- Sisa tagihan yang belum dibayar (jika cicilan)
-
----
-
-## Alur Setelah Input Pembayaran
-
-```
-Pembayaran diinput oleh Sales
-    ↓
-Finance review bukti transfer (Tutorial F.4)
-    ↓
-Finance Validasi → Saldo akun bertambah
-    ↓
-SO berubah status → Lunas ✅
-```
-
----
-
-## Yang Perlu Diperhatikan
-
-- Jangan input pembayaran sebelum benar-benar menerima bukti dari pelanggan
-- Jika pembayaran ditolak Finance → Finance akan minta konfirmasi ulang dengan alasan
-- Untuk pembayaran cicilan: input setiap kali ada transfer masuk
+### 4. Perbedaan Mode Solo vs Mode Tim
+- **Mode Solo** (atau saat `require_finance_approval = OFF`): Pembayaran langsung otomatis berstatus **`verified`** (*Auto-Verified*), saldo rekening bertambah, dan mutasi langsung masuk ke Buku Besar (`/finance/ledger`).
+- **Mode Tim** (dengan `require_finance_approval = ON` dan area Finance terdelegasi): Pembayaran berstatus **`pending`** dan masuk ke **KEUANGAN → Validasi Transaksi** (`/finance/inbox`) untuk diverifikasi staf/Kepala Finance.
 
 ---
 

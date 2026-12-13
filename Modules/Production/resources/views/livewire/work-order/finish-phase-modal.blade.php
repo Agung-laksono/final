@@ -12,6 +12,8 @@ state([
     'next_action' => 'queue', // 'queue' or 'receiving'
     'isBulk' => false,
     'completed_qty' => null,
+    'target_warehouse_id' => '',
+    'warehouses_list' => [],
 ]);
 
 on(['open-finish-phase-modal' => function ($orderId, $phase = 'maklon') {
@@ -20,6 +22,9 @@ on(['open-finish-phase-modal' => function ($orderId, $phase = 'maklon') {
     $this->phase = $phase;
     $this->order = ProductionOrder::with(['item', 'purchaseOrder.vendor'])->find($this->orderId);
     $this->completed_qty = $this->order->requested_qty;
+    $this->warehouses_list = \Modules\Inventory\Models\Warehouse::orderBy('id')->get();
+    $defaultWh = $this->order?->target_warehouse_id ?: app(\App\Services\BusinessModeService::class)->getDefaultWarehouseId(true);
+    $this->target_warehouse_id = $defaultWh ? (string) $defaultWh : '';
     $this->show = true;
 }]);
 
@@ -28,6 +33,9 @@ on(['open-finish-phase-bulk-modal' => function ($poId, $phase = 'maklon') {
     $this->poId = $poId;
     $this->phase = $phase;
     $this->isBulk = true;
+    $this->warehouses_list = \Modules\Inventory\Models\Warehouse::orderBy('id')->get();
+    $defaultWh = app(\App\Services\BusinessModeService::class)->getDefaultWarehouseId(true);
+    $this->target_warehouse_id = $defaultWh ? (string) $defaultWh : '';
     
     // Ambil semua order yang in_production pada PO ini
     $this->orders = collect(ProductionOrder::with(['item', 'purchaseOrder.vendor'])
@@ -141,12 +149,17 @@ $save = function () {
 
         // Bypassing QC Approval -> Direct to Warehouse
         if ($this->next_action !== 'queue' && !requires_qc_approval()) {
+            $wh_id = $ord->target_warehouse_id
+                ?: ($this->target_warehouse_id ? (int) $this->target_warehouse_id : null)
+                ?: app(\App\Services\BusinessModeService::class)->getDefaultWarehouseId(true)
+                ?: 1;
+
             $ord->status = 'completed';
             $ord->fulfilled_qty = $ord->requested_qty;
+            $ord->target_warehouse_id = $wh_id;
             $ord->save();
 
             $inventoryService = app(\App\Services\InventoryService::class);
-            $wh_id = $ord->target_warehouse_id ?? 1; // Default to main warehouse if null
             $inventoryService->adjustStock(
                 $ord->item_id,
                 $wh_id,
@@ -158,18 +171,23 @@ $save = function () {
             
             // Generate Labels if required
             if ($ord->item->requires_label) {
+                $generatedIds = [];
                 for ($i = 0; $i < $ord->requested_qty; $i++) {
                     do {
                         $code = strtoupper(\Illuminate\Support\Str::random(6));
                     } while (\Modules\Inventory\Models\ItemLabel::where('label_code', $code)->exists());
 
-                    \Modules\Inventory\Models\ItemLabel::create([
+                    $createdLbl = \Modules\Inventory\Models\ItemLabel::create([
                         'item_id' => $ord->item_id,
                         'label_code' => $code,
                         'status' => 'in_stock',
                         'warehouse_id' => $wh_id,
                         'notes' => 'Otomatis Lolos Produksi (Bypass QC): ' . $ord->order_number,
                     ]);
+                    $generatedIds[] = $createdLbl->id;
+                }
+                if (!empty($generatedIds)) {
+                    $this->dispatch('open-print-labels', labelIds: $generatedIds);
                 }
             }
         }
@@ -206,10 +224,18 @@ $save = function () {
                     <flux:input type="number" inputmode="numeric" pattern="[0-9]*" wire:model="completed_qty" label="Berapa Kuantitas yang dikirim saat ini?" max="{{ $order->requested_qty }}" min="1" description="Ubah angka ini jika vendor mengirimkan barang secara parsial (sebagian). Sistem akan membelah pesanan ini otomatis." />
                 @endif
                 
-                <flux:radio.group wire:model="next_action" variant="cards" class="flex-col">
+                <flux:radio.group wire:model.live="next_action" variant="cards" class="flex-col">
                     <flux:radio value="queue" icon="queue-list" label="Lanjut ke Fase Lain (Kembali ke Antrean)" description="Barang belum selesai sepenuhnya (misal: baru selesai Finishing, masih butuh Jok). Akan dikembalikan ke kolom Antrean Proses." />
                     <flux:radio value="receiving" icon="check-badge" label="Selesai Sepenuhnya (Penerimaan Gudang)" description="Barang sudah jadi 100% dan siap dimasukkan ke stok gudang." />
                 </flux:radio.group>
+
+                @if($next_action === 'receiving' && !requires_qc_approval() && count($warehouses_list) > 1)
+                    <flux:select wire:model="target_warehouse_id" label="Gudang Tujuan Penyimpanan">
+                        @foreach($warehouses_list as $wh)
+                            <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                        @endforeach
+                    </flux:select>
+                @endif
             </div>
 
             <div class="flex justify-end gap-2 pt-4">

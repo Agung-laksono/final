@@ -127,6 +127,7 @@
                     </div>
                     @endcan
                     {{-- Produksi --}}
+                    @if(is_production_enabled())
                     @can('production.dashboard.view')
                     <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('production')" @mouseenter="setActiveMenu('production')" x-bind:class="activeMenu !== null && activeMenu !== 'production' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="relative flex items-center justify-center w-12 h-12 bg-purple-100 dark:bg-purple-900/40 border border-purple-200 dark:border-purple-800 rounded-full shadow-lg group-hover:bg-purple-200 dark:group-hover:bg-purple-900/60 transition-colors text-purple-600 dark:text-purple-400" x-bind:class="activeMenu === 'production' ? 'bg-purple-200 dark:bg-purple-800' : ''">
@@ -140,6 +141,7 @@
                         </div>
                     </div>
                     @endcan
+                    @endif
                     {{-- Pembelian --}}
                     @can('purchase.dashboard.view')
                     <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('purchase')" @mouseenter="setActiveMenu('purchase')" x-bind:class="activeMenu !== null && activeMenu !== 'purchase' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
@@ -208,9 +210,11 @@
                     @php
                         $items = $groupedItems['INVENTORY'] ?? [];
                         
-                        // Filter item berdasarkan izin (permission) sebelum dibagi per kolom
+                        // Filter item berdasarkan izin (permission) dan mode usaha sebelum dibagi per kolom
                         $visibleItems = collect($items)->filter(function($item) {
-                            return !$item['permission'] || auth()->user()?->can($item['permission']);
+                            $hasPerm = !$item['permission'] || auth()->user()?->can($item['permission']);
+                            $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($item['route_name']);
+                            return $hasPerm && $visibleInMode;
                         });
 
                         // Kelompokkan berdasarkan kolom
@@ -499,6 +503,7 @@
                      x-transition:leave="transition-none"
                      class="flex flex-col-reverse gap-3 items-start max-h-[calc(100vh-10rem)]  custom-scrollbar px-6 -mx-6">
                     
+                    @if(is_area_delegated('finance'))
                     @can('finance.inbox.view')
                     <a href="{{ route('finance.inbox') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
@@ -508,6 +513,7 @@
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Validasi Transaksi</span>
                     </a>
                     @endcan
+                    @endif
                     
                     @can('finance.inbox.view')
                     <a href="{{ route('finance.payables') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
@@ -527,6 +533,7 @@
                     </a>
                     @endcan
                     
+                    @if(is_area_delegated('finance'))
                     @can('finance.transfers.view')
                     <a href="{{ route('finance.transfers') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
@@ -536,6 +543,7 @@
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Mutasi Internal</span>
                     </a>
                     @endcan
+                    @endif
 
                     @canany(['finance.transfers.view', 'finance.inbox.view'])
                     <div class="flex items-center gap-3 w-full opacity-70 mb-1 mt-2 pointer-events-none">
@@ -789,6 +797,7 @@
                      x-transition:leave="transition-none"
                      class="flex flex-col-reverse gap-3 items-start max-h-[calc(100vh-10rem)]  custom-scrollbar px-6 -mx-6">
                     
+                    @if(is_area_delegated('finance'))
                     @can('finance.inbox.view')
                     <a href="{{ route('finance.inbox') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
@@ -798,6 +807,7 @@
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Validasi Transaksi</span>
                     </a>
                     @endcan
+                    @endif
                     
                     @can('finance.inbox.view')
                     <a href="{{ route('finance.payables') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
@@ -817,6 +827,7 @@
                     </a>
                     @endcan
                     
+                    @if(is_area_delegated('finance'))
                     @can('finance.transfers.view')
                     <a href="{{ route('finance.transfers') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
@@ -826,6 +837,7 @@
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Mutasi Internal</span>
                     </a>
                     @endcan
+                    @endif
 
                     @canany(['finance.transfers.view', 'finance.inbox.view'])
                     <div class="flex items-center gap-3 w-full opacity-70 mb-1 mt-2 pointer-events-none">

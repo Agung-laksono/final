@@ -128,7 +128,11 @@
     .tox-tinymce { flex: 1 1 0% !important; min-height: 150px !important; }
 </style>
 <script>
-    const registerRichEditor = () => {
+    (() => {
+        if (window.__richEditorRegistered) return;
+        window.__richEditorRegistered = true;
+
+        const registerRichEditor = () => {
         Alpine.data('richEditorComponent', ({ value, editorId }) => ({
             value: value,
             editorId: editorId,
@@ -445,10 +449,11 @@
         }));
     };
 
-    if (window.Alpine) {
-        registerRichEditor();
-    } else {
-        document.addEventListener('alpine:init', registerRichEditor);
-    }
+        if (window.Alpine) {
+            registerRichEditor();
+        } else {
+            document.addEventListener('alpine:init', registerRichEditor);
+        }
+    })();
 </script>
 @endonce

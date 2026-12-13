@@ -2,13 +2,17 @@
 
 namespace Modules\Purchase\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\User;
+use App\Traits\SearchableAiKnowledge;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Modules\Production\Models\ProductionOrder;
+
 // use Modules\Purchase\Database\Factories\PurchaseOrderFactory;
 
 class PurchaseOrder extends Model
 {
-    use HasFactory, \App\Traits\UpdatesMenuBadges, \App\Traits\SearchableAiKnowledge;
+    use \App\Traits\UpdatesMenuBadges, HasFactory, SearchableAiKnowledge;
 
     /**
      * The attributes that are mass assignable.
@@ -22,7 +26,7 @@ class PurchaseOrder extends Model
 
     public function creator()
     {
-        return $this->belongsTo(\App\Models\User::class, 'created_by');
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function items()
@@ -48,6 +52,25 @@ class PurchaseOrder extends Model
     public function mergedOrders()
     {
         return $this->hasMany(PurchaseOrder::class, 'merged_into_po_id');
+    }
+
+    public function productionOrders()
+    {
+        return $this->hasMany(ProductionOrder::class, 'purchase_order_id');
+    }
+
+    /**
+     * Bedakan apakah PurchaseOrder ini adalah SPK jasa produksi/maklon atau PO pembelian barang.
+     */
+    public function isProductionSpk(): bool
+    {
+        if (str_starts_with((string) $this->po_number, 'GUNJAS')) {
+            return true;
+        }
+
+        return $this->relationLoaded('productionOrders')
+            ? $this->productionOrders->isNotEmpty()
+            : $this->productionOrders()->exists();
     }
 
     public function recalculateTotal(): void

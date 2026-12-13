@@ -50,7 +50,7 @@
             'PRODUKSI'    => 'production.dashboard.view',
             'PENJUALAN'   => 'sales.dashboard.view',
             'KOMUNIKASI'  => null,
-            'KEUANGAN'    => null,
+            'KEUANGAN'    => 'finance.dashboard.view',
         ];
         $badgeItems = [
             'inventory.transfers'    => 'inventory_transfer',
@@ -67,12 +67,18 @@
     @endphp
 
     @foreach($sectionOrder as $section)
+        @if($section === 'PRODUKSI' && !is_production_enabled())
+            @continue
+        @endif
         @if(isset($navGroups[$section]) && count($navGroups[$section]) > 0)
             @php
-                $items = $navGroups[$section];
+                $items = collect($navGroups[$section])
+                    ->filter(fn($item) => \App\Services\NavigationService::isRouteVisibleInCurrentMode($item['route_name']))
+                    ->values()
+                    ->all();
                 $sectionPerm = $sectionPermissions[$section] ?? null;
             @endphp
-            @if(!$sectionPerm || auth()->user()->can($sectionPerm))
+            @if(count($items) > 0 && (!$sectionPerm || auth()->user()->can($sectionPerm)))
 
             <div>
                 <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-4">{{ __($section) }}</h3>

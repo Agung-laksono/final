@@ -24,7 +24,19 @@
             .markdown-body ol { list-style-type: decimal; margin-left: 1.5rem; margin-bottom: 1.25rem; color: #4b5563; }
             .markdown-body li { margin-bottom: 0.5rem; line-height: 1.5; }
             .markdown-body strong { font-weight: 600; color: #111827; }
-            .markdown-body blockquote { border-left: 4px solid #e5e7eb; padding-left: 1rem; color: #6b7280; font-style: italic; margin-bottom: 1.25rem; }
+            .markdown-body blockquote { border-left: 4px solid #e5e7eb; padding: 0.75rem 1rem; color: #4b5563; margin-top: 1.25rem; margin-bottom: 1.25rem; background: #f9fafb; border-radius: 0.5rem; }
+            .markdown-body blockquote.doc-alert { font-style: normal; border-left-width: 4px; padding: 0.9rem 1.1rem; margin-top: 1.5rem; margin-bottom: 1.5rem; }
+            .markdown-body blockquote.doc-alert p { margin-bottom: 0.35rem; }
+            .markdown-body blockquote.doc-alert p:last-child { margin-bottom: 0; }
+            .markdown-body .doc-alert-title { display: inline-block; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 0.45rem; }
+            .markdown-body blockquote.doc-alert-tip { border-left-color: #10b981; background: #ecfdf5; color: #065f46; }
+            .markdown-body blockquote.doc-alert-note { border-left-color: #3b82f6; background: #eff6ff; color: #1e40af; }
+            .markdown-body blockquote.doc-alert-important { border-left-color: #6366f1; background: #eef2ff; color: #3730a3; }
+            .markdown-body blockquote.doc-alert-warning { border-left-color: #f59e0b; background: #fffbeb; color: #92400e; }
+            .markdown-body blockquote.doc-alert-caution { border-left-color: #ef4444; background: #fef2f2; color: #991b1b; }
+            .markdown-body table { width: 100%; border-collapse: collapse; margin-top: 1.25rem; margin-bottom: 1.5rem; font-size: 0.875rem; border: 1px solid #e5e7eb; border-radius: 0.5rem; overflow: hidden; }
+            .markdown-body th, .markdown-body td { border-bottom: 1px solid #e5e7eb; padding: 0.65rem 0.85rem; text-align: left; vertical-align: top; }
+            .markdown-body thead th { background-color: #f9fafb; font-weight: 700; color: #111827; }
             .markdown-body code { background-color: #f3f4f6; padding: 0.2rem 0.4rem; border-radius: 0.25rem; font-size: 0.875em; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: #ef4444; }
             .markdown-body pre { background-color: #1f2937; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; margin-bottom: 1.25rem; }
             .markdown-body pre code { background-color: transparent; color: #e5e7eb; padding: 0; border-radius: 0; }
@@ -38,7 +50,15 @@
             .dark .markdown-body p { color: #d1d5db; }
             .dark .markdown-body ul, .dark .markdown-body ol { color: #d1d5db; }
             .dark .markdown-body strong { color: #f9fafb; }
-            .dark .markdown-body blockquote { border-left-color: #4b5563; color: #9ca3af; }
+            .dark .markdown-body blockquote { border-left-color: #4b5563; color: #d1d5db; background: #18181b; }
+            .dark .markdown-body blockquote.doc-alert-tip { border-left-color: #10b981; background: rgba(16,185,129,0.12); color: #6ee7b7; }
+            .dark .markdown-body blockquote.doc-alert-note { border-left-color: #3b82f6; background: rgba(59,130,246,0.12); color: #93c5fd; }
+            .dark .markdown-body blockquote.doc-alert-important { border-left-color: #818cf8; background: rgba(99,102,241,0.12); color: #c7d2fe; }
+            .dark .markdown-body blockquote.doc-alert-warning { border-left-color: #f59e0b; background: rgba(245,158,11,0.12); color: #fcd34d; }
+            .dark .markdown-body blockquote.doc-alert-caution { border-left-color: #ef4444; background: rgba(239,68,68,0.12); color: #fca5a5; }
+            .dark .markdown-body table { border-color: #374151; }
+            .dark .markdown-body th, .dark .markdown-body td { border-bottom-color: #374151; }
+            .dark .markdown-body thead th { background-color: #18181b; color: #f9fafb; }
             .dark .markdown-body code { background-color: #374151; color: #f87171; }
             .dark .markdown-body pre { background-color: #111827; }
             .dark .markdown-body pre code { color: #d1d5db; }

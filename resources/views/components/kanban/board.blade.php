@@ -18,7 +18,6 @@
         startX: 0,
         scrollLeft: 0,
         startDragging(e) {
-            // Hanya aktifkan drag jika yang diklik adalah background/gap luar kolom
             if (e.target !== this.$refs.boardContainer && e.target !== this.$refs.boardContainer.firstElementChild) {
                 return;
             }
@@ -33,7 +32,7 @@
             if(!this.isDown) return;
             e.preventDefault();
             const x = e.pageX - this.$refs.boardContainer.offsetLeft;
-            const walk = (x - this.startX) * 1.5; // Scroll-fast slightly reduced for smoother feel
+            const walk = (x - this.startX) * 1.5;
             this.$refs.boardContainer.scrollLeft = this.scrollLeft - walk;
         }
      }" 

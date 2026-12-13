@@ -15,9 +15,7 @@ state([
 
 $accounts = computed(function () {
     return FinanceAccount::where('is_active', true)
-        ->when(!auth()->user()->hasRole('Super Admin'), function ($query) {
-            $query->where('user_id', auth()->id());
-        })
+        ->accessibleBy()
         ->get();
 });
 

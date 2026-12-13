@@ -61,7 +61,7 @@ new class extends Component {
                 // Gunakan item_id sebagai key karena PO items belum tentu map 1:1 ke receipt item
                 $this->return_items[$item->item_id] = [
                     'selected' => false,
-                    'qty' => $item->qty, // default max to ordered qty
+                    'qty' => $item->quantity ?? $item->qty ?? 1, // default max to ordered qty
                     'condition' => 'damaged', // default condition for PR
                 ];
             }

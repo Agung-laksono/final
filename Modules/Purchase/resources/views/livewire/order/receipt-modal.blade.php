@@ -25,8 +25,11 @@ on(['open-receipt-modal' => function ($orderId) {
     $this->receipt_date = Carbon::now()->format('Y-m-d');
     $this->warehouses_list = Warehouse::all();
     
-    // Tentukan gudang default jika ada
-    $defaultWarehouseId = '';
+    // Tentukan gudang default jika hanya ada 1 gudang atau mode solo
+    $singleWarehouseId = app(\App\Services\BusinessModeService::class)->getSingleWarehouseId();
+    $defaultWarehouseId = $singleWarehouseId
+        ? (string) $singleWarehouseId
+        : (is_solo_mode() ? (string) (app(\App\Services\BusinessModeService::class)->getDefaultWarehouseId(true) ?? '') : '');
 
     // Siapkan daftar item yang belum diterima sepenuhnya
     $this->items = [];
@@ -43,7 +46,7 @@ on(['open-receipt-modal' => function ($orderId) {
                 'remaining' => $remaining,
                 'requires_label' => $item->item->requires_label,
                 'distributions' => [
-                    ['warehouse_id' => '', 'qty' => '']
+                    ['warehouse_id' => $defaultWarehouseId, 'qty' => $defaultWarehouseId !== '' ? $remaining : '']
                 ]
             ];
         }

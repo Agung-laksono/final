@@ -237,13 +237,13 @@ on([
                                      @mouseenter="if(isDesktop) expanded = true"
                                      @mouseleave="if(isDesktop) expanded = false"
                                      @click.outside="if(!isDesktop) expanded = false"
-                                     @open-fulfillment-modal.window="if($event.detail.orderId === {{ $order->id }}) loading = true"
+                                     @open-prod-fulfillment-modal.window="if($event.detail.orderId === {{ $order->id }}) loading = true"
                                      @modal-closed.window="loading = false"
                                      @status-updated.window="loading = false"
                                      class="bg-white dark:bg-zinc-800 rounded-xl p-2 shadow-sm border border-zinc-200 dark:border-zinc-700 hover:shadow-md hover:-translate-y-1 hover:border-{{ $column['color'] }}-400 dark:hover:border-{{ $column['color'] }}-500 transition-all duration-300 active:scale-[0.98] cursor-pointer group flex flex-col gap-0.5 relative overflow-hidden" 
                                      :class="{ 'animate-pulse opacity-60 pointer-events-none': loading }"
-                                     x-on:click="if(isDesktop) { $dispatch('open-fulfillment-modal', { orderId: {{ $order->id }} }); } else { expanded = !expanded; }"
-                                     x-on:dblclick="if(!isDesktop) { $dispatch('open-fulfillment-modal', { orderId: {{ $order->id }} }); }">
+                                     x-on:click="if(isDesktop) { $dispatch('open-prod-fulfillment-modal', { orderId: {{ $order->id }} }); } else { expanded = !expanded; }"
+                                     x-on:dblclick="if(!isDesktop) { $dispatch('open-prod-fulfillment-modal', { orderId: {{ $order->id }} }); }">
                                     
                                     {{-- Status Marker Line --}}
                                     <div class="absolute left-0 top-0 bottom-0 w-1 bg-{{ $column['color'] }}-400/50"></div>
@@ -397,7 +397,7 @@ on([
                                     <div x-show="expanded" x-collapse.duration.300ms>
                                         <div class="pl-1.5 pt-2 mt-1 border-t border-zinc-100 dark:border-zinc-700/50 flex flex-col gap-1.5 text-[10px]">
                                             @foreach($order['wos'] as $wo)
-                                                <button type="button" @click.stop="$dispatch('open-fulfillment-modal', { orderId: {{ $wo['order_id'] }} })" class="flex flex-col text-left p-1.5 rounded bg-zinc-50 dark:bg-zinc-900/40 hover:bg-zinc-100 dark:hover:bg-zinc-950 transition-all duration-300 border border-zinc-200/50 dark:border-zinc-800/50 active:scale-[0.98] w-full cursor-pointer" title="Buka Detail Penyerahan">
+                                                <button type="button" @click.stop="$dispatch('open-prod-fulfillment-modal', { orderId: {{ $wo['order_id'] }} })" class="flex flex-col text-left p-1.5 rounded bg-zinc-50 dark:bg-zinc-900/40 hover:bg-zinc-100 dark:hover:bg-zinc-950 transition-all duration-300 border border-zinc-200/50 dark:border-zinc-800/50 active:scale-[0.98] w-full cursor-pointer" title="Buka Detail Penyerahan">
                                                     <div class="flex items-center justify-between font-bold text-indigo-600 dark:text-indigo-400">
                                                         <span>{{ $wo['order_number'] }}</span>
                                                         <span class="text-zinc-700 dark:text-zinc-300 font-mono text-[9px]">{{ $wo['qty'] }} {{ $wo['unit'] }}</span>
@@ -454,7 +454,7 @@ on([
 
                 <flux:table.rows>
                     @forelse($this->tableOrders as $order)
-                        <flux:table.row wire:key="table-order-{{ $order->id }}" class="cursor-pointer hover:bg-zinc-50/80 dark:hover:bg-zinc-800/50 transition-colors" x-on:click="$dispatch('open-fulfillment-modal', { orderId: {{ $order->id }} })">
+                        <flux:table.row wire:key="table-order-{{ $order->id }}" class="cursor-pointer hover:bg-zinc-50/80 dark:hover:bg-zinc-800/50 transition-colors" x-on:click="$dispatch('open-prod-fulfillment-modal', { orderId: {{ $order->id }} })">
                             <flux:table.cell>
                                 <span class="text-sm font-mono font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/30 px-2 py-0.5 rounded">{{ $order->order_number }}</span>
                                 <div class="text-[11px] text-zinc-500 mt-1.5 flex items-center gap-1 font-medium">

@@ -9,6 +9,11 @@ state([
     'showVoidModal' => false,
     'voidRefundType' => 'store_credit',
     'voidSpkAction' => 'continue',
+    'showRestoreModal' => false,
+    'restoreTargetStatus' => 'pending_approval',
+    'restoreReverseCredit' => true,
+    'restoreVoidedSpk' => true,
+    'restoreNotes' => '',
     'showCustomAddressModal' => false,
     'recipient_name' => '',
     'recipient_phone' => '',
@@ -259,15 +264,20 @@ on(['open-detail-modal' => function ($orderId) {
     }
 
     $this->orderId = $orderId;
-    $this->order = SalesOrder::with(['customer', 'items.item', 'creator', 'payments', 'fulfillments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->find($orderId);
+    $this->order = SalesOrder::with(['customer', 'items.item', 'creator', 'payments.financeAccount', 'payments.verifier', 'fulfillments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->find($orderId);
     $this->show = true;
     $this->showVoidModal = false;
+    $this->showRestoreModal = false;
     $this->showCustomAddressModal = false;
     $this->showMergeModal = false;
     $this->showUnmergeCurrentConfirm = false;
     $this->mergeCandidateIds = [];
     $this->voidRefundType = 'store_credit';
     $this->voidSpkAction = 'continue';
+    $this->restoreTargetStatus = requires_sales_approval() ? 'pending_approval' : 'processing';
+    $this->restoreReverseCredit = true;
+    $this->restoreVoidedSpk = true;
+    $this->restoreNotes = '';
 }]);
 
 $voidOrder = function (\App\Services\VoidService $voidService) {
@@ -275,8 +285,111 @@ $voidOrder = function (\App\Services\VoidService $voidService) {
     $voidService->voidSalesOrder($this->order, $this->voidRefundType, $this->voidSpkAction);
     $this->showVoidModal = false;
     $this->show = false;
+    $this->dispatch('status-updated');
     $this->dispatch('refresh-sales-orders');
+    \App\Events\KanbanUpdated::safeDispatch('sales_order');
     \Flux::toast('Pesanan Penjualan berhasil dibatalkan (Void).', variant: 'success');
+};
+
+$openRestoreModal = function () {
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Sales']), 403);
+    if (! $this->order || ! in_array($this->order->status, ['void', 'rejected', 'cancelled'], true)) {
+        return;
+    }
+    $this->restoreTargetStatus = requires_sales_approval() ? 'pending_approval' : 'processing';
+    $this->restoreReverseCredit = true;
+    $this->restoreVoidedSpk = true;
+    $this->restoreNotes = '';
+    $this->showRestoreModal = true;
+};
+
+$restoreOrder = function (\App\Services\VoidService $voidService) {
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Sales']), 403);
+    if (! $this->order) {
+        return;
+    }
+
+    $hasDeficit = $voidService->restoreSalesOrder(
+        $this->order,
+        $this->restoreTargetStatus,
+        (bool) $this->restoreReverseCredit,
+        (bool) $this->restoreVoidedSpk,
+        $this->restoreNotes,
+        auth()->user()?->name
+    );
+
+    $this->showRestoreModal = false;
+    $this->show = false;
+    $this->dispatch('status-updated');
+    $this->dispatch('refresh-sales-orders');
+    \App\Events\KanbanUpdated::safeDispatch('sales_order');
+    if ($hasDeficit) {
+        \App\Events\KanbanUpdated::safeDispatch('inventory_request');
+    }
+    \Flux::toast('Pesanan Penjualan berhasil dipulihkan.', variant: 'success');
+};
+
+$inlineRouteToPurchase = function ($requestId) {
+    abort_unless(
+        ! is_area_delegated('warehouse')
+        && (auth()->user()->can('inventory.request.update') || auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales'])),
+        403
+    );
+
+    $queue = app(\App\Services\InventoryRequestRoutingService::class)->routeToPurchase((int) $requestId, auth()->id());
+    if ($queue) {
+        $this->order = SalesOrder::with(['customer', 'items.item', 'creator', 'payments.financeAccount', 'payments.verifier', 'fulfillments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->find($this->order->id);
+        \Flux::toast('Kebutuhan stok dialihkan ke Antrean Pembelian (PO)!', variant: 'success');
+    }
+};
+
+$inlineRouteToProduction = function ($requestId) {
+    abort_unless(
+        ! is_area_delegated('warehouse')
+        && (auth()->user()->can('inventory.request.update') || auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales'])),
+        403
+    );
+
+    $routing = app(\App\Services\InventoryRequestRoutingService::class);
+    $readiness = $routing->checkProductionReadiness((int) $requestId);
+
+    if (! $readiness['ready']) {
+        if ($readiness['reason'] === 'custom_bom' && $readiness['request']) {
+            $this->dispatch('open-custom-bom-modal', requestId: $readiness['request']->id, qty: $readiness['request']->requested_qty);
+            return;
+        }
+        if ($readiness['reason'] === 'missing_recipe') {
+            \Flux::toast('Produk ini belum memiliki Resep Produksi (BOM) aktif. Buat resep terlebih dahulu atau pilih Beli/PO.', variant: 'warning');
+            return;
+        }
+        return;
+    }
+
+    $result = $routing->routeToProduction(
+        requestId: (int) $requestId,
+        autoConsumeNonLabeled: ! is_area_delegated('warehouse'),
+        actorId: auth()->id()
+    );
+
+    if ($result['order']) {
+        $this->order = SalesOrder::with(['customer', 'items.item', 'creator', 'payments.financeAccount', 'payments.verifier', 'fulfillments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->find($this->order->id);
+        if ($result['has_deficit']) {
+            \Flux::toast("SPK {$result['order']->order_number} dibuat. Bahan baku kurang — tiket kebutuhan bahan diterbitkan!", variant: 'warning');
+        } elseif ($result['has_labeled_materials']) {
+            \Flux::toast("SPK {$result['order']->order_number} dibuat. Wajib scan/input ID barcode bahan baku.", variant: 'info');
+            $this->dispatch('open-prod-fulfillment-modal', orderId: $result['order']->id);
+        } else {
+            \Flux::toast("SPK {$result['order']->order_number} berhasil dibuat!", variant: 'success');
+        }
+    }
+};
+
+$inlineMarkCompleted = function () {
+    if (! $this->order) {
+        return;
+    }
+    abort_unless(auth()->user()->can('sales.order.complete') || auth()->user()->can('sales.order.update') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
+    $this->dispatch('open-completed-modal', orderId: $this->order->id);
 };
 
 $getStatusBadge = function ($status) {
@@ -288,6 +401,7 @@ $getStatusBadge = function ($status) {
         'shipping' => ['label' => 'Dikirim', 'color' => 'orange'],
         'completed' => ['label' => 'Selesai', 'color' => 'emerald'],
         'cancelled' => ['label' => 'Dibatalkan', 'color' => 'red'],
+        'rejected' => ['label' => 'Ditolak', 'color' => 'red'],
         'void' => ['label' => 'Void', 'color' => 'red'],
         'merged' => ['label' => 'Digabung', 'color' => 'zinc'],
     ];
@@ -525,32 +639,246 @@ $getStatusBadge = function ($status) {
                 
                 {{-- Payment Status --}}
                 @if($canViewPrices)
-                @php
-                    $terbayar = collect($order->payments)->sum('amount');
-                    $sisa = $order->total_amount - $terbayar;
-                    
-                    $payColor = $order->payment_status === 'paid' ? 'emerald' : ($order->payment_status === 'partial' ? 'amber' : 'red');
-                @endphp
-                <div class="bg-{{ $payColor }}-50 dark:bg-{{ $payColor }}-900/10 rounded-lg p-2.5 border border-{{ $payColor }}-200 dark:border-{{ $payColor }}-900/50 flex flex-col justify-center">
-                    <div class="flex justify-between items-start mb-1">
-                        <span class="text-[10px] font-bold text-{{ $payColor }}-800 dark:text-{{ $payColor }}-400 uppercase tracking-wider">Total Tagihan</span>
-                        <flux:badge size="sm" class="!text-[9px] !py-0 !px-1.5 h-4" color="{{ $order->payment_status === 'paid' ? 'green' : ($order->payment_status === 'partial' ? 'amber' : 'red') }}">
-                            {{ strtoupper($order->payment_status) }}
-                        </flux:badge>
-                    </div>
-                    <div class="text-base font-black text-{{ $payColor }}-700 dark:text-{{ $payColor }}-400">
-                        Rp {{ number_format($order->total_amount, 0, ',', '.') }}
-                    </div>
-                    @if($terbayar > 0)
-                        <div class="mt-1 flex justify-between text-[10px] font-medium text-{{ $payColor }}-800 dark:text-{{ $payColor }}-500">
-                            <span>Sisa: Rp {{ number_format(max(0, $sisa), 0, ',', '.') }}</span>
+                    @php
+                        $paymentSummary = $order->getPaymentSummary();
+                        $verifiedPay = (float) $paymentSummary['verified'];
+                        $pendingPay = (float) $paymentSummary['pending'];
+                        $rejectedPay = (float) $paymentSummary['rejected'];
+                        $sisaPay = (float) $paymentSummary['remaining_verified'];
+                        $effectivePayStatus = $paymentSummary['effective_status'];
+
+                        $detailPayTheme = match ($effectivePayStatus) {
+                            'paid' => [
+                                'box' => 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-900/50',
+                                'label' => 'text-emerald-800 dark:text-emerald-400',
+                                'amount' => 'text-emerald-700 dark:text-emerald-400',
+                                'badgeColor' => 'green',
+                                'badgeText' => 'LUNAS',
+                            ],
+                            'partial' => [
+                                'box' => 'bg-amber-50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-900/50',
+                                'label' => 'text-amber-800 dark:text-amber-400',
+                                'amount' => 'text-amber-700 dark:text-amber-400',
+                                'badgeColor' => 'amber',
+                                'badgeText' => 'DP / SEBAGIAN',
+                            ],
+                            default => [
+                                'box' => $pendingPay > 0
+                                    ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/50'
+                                    : 'bg-red-50 dark:bg-red-900/10 border-red-200 dark:border-red-900/50',
+                                'label' => $pendingPay > 0
+                                    ? 'text-amber-800 dark:text-amber-400'
+                                    : 'text-red-800 dark:text-red-400',
+                                'amount' => $pendingPay > 0
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-red-700 dark:text-red-400',
+                                'badgeColor' => 'red',
+                                'badgeText' => 'BELUM BAYAR',
+                            ],
+                        };
+                    @endphp
+                    <div class="{{ $detailPayTheme['box'] }} rounded-lg p-2.5 border flex flex-col justify-center gap-1">
+                        <div class="flex justify-between items-start gap-1">
+                            <span class="text-[10px] font-bold {{ $detailPayTheme['label'] }} uppercase tracking-wider">Total Tagihan</span>
+                            <div class="flex flex-wrap justify-end gap-1">
+                                <flux:badge size="sm" class="!text-[9px] !py-0 !px-1.5 h-4" color="{{ $detailPayTheme['badgeColor'] }}">
+                                    {{ $detailPayTheme['badgeText'] }}
+                                </flux:badge>
+                                @if($pendingPay > 0)
+                                    <flux:badge size="sm" class="!text-[9px] !py-0 !px-1.5 h-4" color="amber">
+                                        PENDING VERIFIKASI
+                                    </flux:badge>
+                                @endif
+                            </div>
                         </div>
-                    @endif
-                </div>
+                        <div class="text-base font-black {{ $detailPayTheme['amount'] }}">
+                            Rp {{ number_format($order->total_amount, 0, ',', '.') }}
+                        </div>
+                        <div class="pt-1 border-t border-black/10 dark:border-white/10 space-y-0.5 text-[10px]">
+                            <div class="flex justify-between font-medium {{ $verifiedPay > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400' }}">
+                                <span>Tervalidasi:</span>
+                                <span>Rp {{ number_format($verifiedPay, 0, ',', '.') }}</span>
+                            </div>
+                            @if($pendingPay > 0)
+                                <div class="flex justify-between font-semibold text-amber-700 dark:text-amber-400">
+                                    <span>Menunggu Verifikasi:</span>
+                                    <span>Rp {{ number_format($pendingPay, 0, ',', '.') }}</span>
+                                </div>
+                            @endif
+                            @if($rejectedPay > 0)
+                                <div class="flex justify-between font-medium text-red-600 dark:text-red-400">
+                                    <span>Ditolak:</span>
+                                    <span>Rp {{ number_format($rejectedPay, 0, ',', '.') }}</span>
+                                </div>
+                            @endif
+                            <div class="flex justify-between font-bold {{ $sisaPay <= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400' }}">
+                                <span>Sisa Tagihan:</span>
+                                <span>Rp {{ number_format($sisaPay, 0, ',', '.') }}</span>
+                            </div>
+                        </div>
+                    </div>
                 @else
-                <div class="bg-zinc-50 dark:bg-zinc-800/40 rounded-lg p-2.5 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center">
-                    <span class="text-xs text-zinc-400 italic">Info Harga Disembunyikan</span>
+                    <div class="bg-zinc-50 dark:bg-zinc-800/40 rounded-lg p-2.5 border border-zinc-200 dark:border-zinc-700 flex items-center justify-center">
+                        <span class="text-xs text-zinc-400 italic">Info Harga Disembunyikan</span>
+                    </div>
+                @endif
+            </div>
+
+            {{-- Rincian Status Pembayaran per Transaksi --}}
+            @if($canViewPrices && $order->payments->isNotEmpty())
+                <div x-data="{ openPayments: {{ $pendingPay > 0 ? 'true' : 'false' }} }" class="border border-zinc-200 dark:border-zinc-700 rounded-lg overflow-hidden">
+                    <button type="button"
+                            @click="openPayments = !openPayments"
+                            class="w-full flex items-center justify-between px-3 py-1.5 bg-zinc-50 dark:bg-zinc-800/60 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors text-left">
+                        <span class="text-[11px] font-bold text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5">
+                            <flux:icon.banknotes class="w-3.5 h-3.5 text-emerald-600" />
+                            Rincian Pembayaran ({{ $order->payments->count() }})
+                            @if($pendingPay > 0)
+                                <span class="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[9px] font-bold">
+                                    {{ $order->payments->where('status', 'pending')->count() }} Pending Verifikasi
+                                </span>
+                            @endif
+                        </span>
+                        <svg class="w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 shrink-0" :class="openPayments ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                    </button>
+                    <div x-show="openPayments" x-cloak class="p-2.5 bg-white dark:bg-zinc-900 space-y-1.5 border-t border-zinc-200 dark:border-zinc-700">
+                        @foreach($order->payments->sortByDesc('id') as $pmt)
+                            @php $pmtStatus = $pmt->status ?? 'pending'; @endphp
+                            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-[11px] {{ $pmtStatus === 'pending' ? 'border-amber-200 bg-amber-50/50 dark:border-amber-800/60 dark:bg-amber-950/20' : ($pmtStatus === 'rejected' ? 'border-red-200 bg-red-50/40 dark:border-red-900/50 dark:bg-red-950/20' : 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20') }}">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-bold text-zinc-900 dark:text-zinc-100">Rp {{ number_format($pmt->amount, 0, ',', '.') }}</span>
+                                        <span class="uppercase text-[9px] font-semibold text-zinc-500">{{ $pmt->payment_method }}</span>
+                                        @if($pmt->financeAccount)
+                                            <span class="text-[10px] text-zinc-500">&bull; {{ $pmt->financeAccount->name }}</span>
+                                        @endif
+                                        @if($pmtStatus === 'verified')
+                                            <flux:badge size="sm" color="green" class="!text-[9px] !py-0 !px-1.5">Tervalidasi</flux:badge>
+                                        @elseif($pmtStatus === 'pending')
+                                            <flux:badge size="sm" color="amber" class="!text-[9px] !py-0 !px-1.5">Pending Verifikasi</flux:badge>
+                                        @else
+                                            <flux:badge size="sm" color="red" class="!text-[9px] !py-0 !px-1.5">Ditolak</flux:badge>
+                                        @endif
+                                    </div>
+                                    <div class="text-[10px] text-zinc-500 dark:text-zinc-400">
+                                        {{ \Carbon\Carbon::parse($pmt->payment_date)->translatedFormat('d M Y') }}
+                                        @if($pmtStatus === 'verified' && $pmt->verifier)
+                                            &bull; Oleh {{ $pmt->verifier->name }}
+                                        @elseif($pmtStatus === 'rejected' && $pmt->rejection_reason)
+                                            &bull; <span class="text-red-600 dark:text-red-400">{{ $pmt->rejection_reason }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                                @if($pmt->proof_path)
+                                    <button type="button"
+                                            @click.stop="$dispatch('open-lightbox', { url: '{{ Storage::url($pmt->proof_path) }}' })"
+                                            class="shrink-0 w-8 h-8 rounded overflow-hidden border border-zinc-200 dark:border-zinc-700 hover:opacity-80 transition"
+                                            title="Lihat Bukti Pembayaran">
+                                        <img src="{{ Storage::url($pmt->proof_path) }}" class="w-full h-full object-cover" />
+                                    </button>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
                 </div>
+            @endif
+
+            {{-- Visual Progress Tracker & Lacak Produksi/Pengadaan --}}
+            @php
+                $tracking = $order->getTrackingSummary();
+                $linkedRequests = \Modules\Inventory\Models\InventoryRequest::with(['item.unit'])
+                    ->where('reference_number', $order->so_number)
+                    ->whereIn('status', ['draft', 'review'])
+                    ->get();
+                $linkedProductions = \Modules\Production\Models\ProductionOrder::with(['item', 'purchaseOrder.vendor'])
+                    ->where('reference_number', $order->so_number)
+                    ->where('status', '!=', 'archived')
+                    ->get();
+            @endphp
+
+            <div class="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-800/40 p-2.5 space-y-2.5">
+                <div class="grid grid-cols-4 gap-1 text-[10px] font-semibold text-center">
+                    @foreach([1 => '1. Order', 2 => '2. Stok / Produksi', 3 => '3. Packing & Kirim', 4 => '4. Selesai'] as $stepNum => $stepLabel)
+                        <div class="py-1 px-1.5 rounded {{ $tracking['step'] >= $stepNum ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-500' }}">
+                            {{ $stepLabel }}
+                        </div>
+                    @endforeach
+                </div>
+
+                @if($linkedRequests->isNotEmpty())
+                    @php
+                        $allowInlineProcurement = ! is_area_delegated('warehouse');
+                    @endphp
+                    <div class="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/20 p-2.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                                <flux:icon.exclamation-triangle class="w-3.5 h-3.5 text-amber-600" />
+                                @if($allowInlineProcurement)
+                                    Kekurangan Stok — Pilih Tindak Lanjut (Opsi A):
+                                @else
+                                    Kekurangan Stok — Menunggu Tindak Lanjut Tim Gudang / PPIC:
+                                @endif
+                            </div>
+                            @if(!$allowInlineProcurement && auth()->user()->can('inventory.request.view'))
+                                <a href="{{ route('inventory.requests') }}" wire:navigate class="text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:underline">
+                                    Buka Antrean Gudang &rarr;
+                                </a>
+                            @endif
+                        </div>
+                        @foreach($linkedRequests as $req)
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/80 dark:bg-zinc-900/60 p-2 rounded border border-amber-100 dark:border-amber-900/40 text-xs">
+                                <div>
+                                    <span class="font-semibold text-zinc-900 dark:text-zinc-100">{{ $req->item->name ?? 'Barang' }}</span>
+                                    <span class="text-amber-700 dark:text-amber-400 font-bold ml-1">(Kurang {{ $req->requested_qty }} {{ $req->item->unit->name ?? 'pcs' }})</span>
+                                </div>
+                                @if($allowInlineProcurement)
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        @if(is_production_enabled())
+                                            <flux:button size="xs" variant="primary" icon="wrench-screwdriver" wire:click="inlineRouteToProduction({{ $req->id }})">
+                                                Buat Produksi
+                                            </flux:button>
+                                        @endif
+                                        <flux:button size="xs" variant="outline" icon="shopping-cart" wire:click="inlineRouteToPurchase({{ $req->id }})">
+                                            Buat PO Belanja
+                                        </flux:button>
+                                    </div>
+                                @else
+                                    <span class="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+                                        Antrean PPIC ({{ strtoupper($req->status) }})
+                                    </span>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if($linkedProductions->isNotEmpty())
+                    <div class="rounded-lg border border-purple-200 dark:border-purple-800/60 bg-purple-50/50 dark:bg-purple-950/20 p-2.5 space-y-1.5">
+                        <div class="text-[11px] font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
+                            <flux:icon.wrench-screwdriver class="w-3.5 h-3.5 text-purple-600" />
+                            Progres Produksi & Pengrajin ({{ $linkedProductions->count() }} SPK):
+                        </div>
+                        @foreach($linkedProductions as $prod)
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white/80 dark:bg-zinc-900/60 px-2.5 py-1.5 rounded border border-purple-100 dark:border-purple-900/40 text-[11px]">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-mono font-bold text-zinc-900 dark:text-zinc-100">{{ $prod->order_number }}</span>
+                                    <span class="text-zinc-600 dark:text-zinc-300">{{ $prod->item->name ?? '-' }} ({{ $prod->requested_qty }})</span>
+                                    <flux:badge size="sm" color="purple">{{ strtoupper(str_replace('_', ' ', $prod->status)) }}</flux:badge>
+                                    @if($prod->phase_type)
+                                        <span class="text-purple-700 dark:text-purple-300 font-semibold">Fase: {{ ucfirst($prod->phase_type) }}</span>
+                                    @endif
+                                    @if($prod->purchaseOrder?->vendor)
+                                        <span class="text-zinc-500">• {{ $prod->purchaseOrder->vendor->name }}</span>
+                                    @endif
+                                </div>
+                                <flux:button size="xs" variant="ghost" wire:click="$dispatch('open-prod-detail-modal', { orderId: {{ $prod->id }} })">
+                                    Detail SPK
+                                </flux:button>
+                            </div>
+                        @endforeach
+                    </div>
                 @endif
             </div>
 
@@ -720,6 +1048,12 @@ $getStatusBadge = function ($status) {
                                     Batalkan (Void)
                                 </flux:button>
                             </div>
+                        @elseif(in_array($order->status, ['void', 'rejected', 'cancelled']))
+                            <div x-show="showAdvanced" x-cloak x-transition.opacity.duration.200ms>
+                                <flux:button size="sm" variant="primary" class="!bg-emerald-600 hover:!bg-emerald-700 !text-white" icon="arrow-uturn-left" wire:click="openRestoreModal">
+                                    Pulihkan (Restore)
+                                </flux:button>
+                            </div>
                         @endif
                     @endif
                 </div>
@@ -734,6 +1068,29 @@ $getStatusBadge = function ($status) {
                                     Gabungkan Pesanan ({{ $mergeCandidates->count() }} lainnya)
                                 </flux:button>
                             </div>
+                        @endif
+                    @endif
+                    @if($canViewPrices && $order->payment_status !== 'paid' && !in_array($order->status, ['void', 'rejected', 'cancelled', 'merged']))
+                        <flux:button size="sm" variant="outline" icon="banknotes" wire:click="$dispatch('open-payment-modal', { orderId: {{ $order->id }} })">
+                            Bayar
+                        </flux:button>
+                    @endif
+                    @if(!is_area_delegated('warehouse') || auth()->user()->hasAnyRole(['Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment']))
+                        @if($order->status === 'processing')
+                            <flux:button size="sm" variant="primary" icon="cube" wire:click="$dispatch('open-fulfillment-modal', { orderId: {{ $order->id }} })">
+                                Siapkan Barang / Scan ID
+                            </flux:button>
+                        @endif
+                    @endif
+                    @if(!is_area_delegated('warehouse') || auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales', 'Staf Sales']))
+                        @if($order->status === 'packing')
+                            <flux:button size="sm" variant="primary" icon="truck" wire:click="$dispatch('open-shipping-modal', { orderId: {{ $order->id }} })">
+                                Kirim & Input Resi
+                            </flux:button>
+                        @elseif(in_array($order->status, ['shipping', 'arrived']))
+                            <flux:button size="sm" variant="primary" icon="check-badge" wire:click="inlineMarkCompleted">
+                                Tandai Selesai
+                            </flux:button>
                         @endif
                     @endif
                     <flux:button size="sm" variant="ghost" wire:click="$set('show', false)">Tutup Modal</flux:button>
@@ -794,6 +1151,93 @@ $getStatusBadge = function ($status) {
                 <div class="flex justify-end gap-2 mt-6">
                     <flux:button variant="ghost" wire:click="$set('showVoidModal', false)">Batal</flux:button>
                     <flux:button variant="danger" wire:click="voidOrder">Ya, Void Pesanan</flux:button>
+                </div>
+            </div>
+        @endif
+    </x-modal>
+
+    <!-- Modal Konfirmasi Restore -->
+    <x-modal wire:model="showRestoreModal" maxWidth="md">
+        @if($order)
+            @php
+                $voidDepositTx = \Modules\Finance\Models\FinanceTransaction::where('reference_type', \Modules\Sales\Models\SalesOrder::class)
+                    ->where('reference_id', $order->id)
+                    ->where('type', 'income')
+                    ->where('description', 'like', "Titipan dari SO Void: {$order->so_number}%")
+                    ->latest('id')
+                    ->first();
+                $voidCashRefundTx = \Modules\Finance\Models\FinanceTransaction::where('reference_type', \Modules\Sales\Models\SalesOrder::class)
+                    ->where('reference_id', $order->id)
+                    ->where('type', 'expense')
+                    ->where('description', 'like', "Refund Tunai pembatalan SO: {$order->so_number}%")
+                    ->latest('id')
+                    ->first();
+                $hasVoidedSpk = \Modules\Production\Models\ProductionOrder::where('status', 'void')
+                    ->where(function ($q) use ($order) {
+                        $q->where('notes', 'like', "%{$order->so_number}%")
+                            ->orWhere('id', $order->production_order_id ?? 0);
+                    })
+                    ->exists();
+                $canReverseDeposit = $voidDepositTx && $order->customer && (float) $order->customer->deposit_balance >= (float) $voidDepositTx->amount;
+            @endphp
+            <div class="p-6">
+                <div class="flex items-center gap-3 mb-4 text-emerald-600 dark:text-emerald-400">
+                    <div class="p-2 bg-emerald-100 dark:bg-emerald-900/30 rounded-full">
+                        <flux:icon.arrow-uturn-left class="w-6 h-6" />
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-zinc-900 dark:text-zinc-100">Pulihkan Pesanan (Restore)</h3>
+                        <p class="text-xs text-zinc-500 dark:text-zinc-400">SO {{ $order->so_number }} &bull; {{ $order->customer?->name ?? '-' }}</p>
+                    </div>
+                </div>
+
+                <p class="text-sm text-zinc-600 dark:text-zinc-300 mb-4">
+                    Anda yakin ingin mengembalikan pesanan <strong>{{ $order->so_number }}</strong> dari kolom Dibatalkan ke alur aktif?
+                </p>
+
+                <div class="space-y-4">
+                    <flux:radio.group wire:model="restoreTargetStatus" label="Kembalikan ke Tahap:">
+                        @if(requires_sales_approval())
+                            <flux:radio value="pending_approval" label="Menunggu Persetujuan Kepala Sales" description="Pesanan akan ditinjau ulang sebelum diproses gudang." />
+                        @endif
+                        <flux:radio value="processing" label="Diproses Gudang" description="Langsung aktif di antrean pemenuhan gudang dan cek ulang kebutuhan stok (ATP)." />
+                    </flux:radio.group>
+
+                    @if($voidDepositTx)
+                        <div class="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg text-xs space-y-2">
+                            <div class="font-semibold text-amber-800 dark:text-amber-300">
+                                Pesanan ini sebelumnya mencatat Deposit Pelanggan Rp {{ number_format($voidDepositTx->amount, 0, ',', '.') }} saat di-void.
+                            </div>
+                            @if($canReverseDeposit)
+                                <flux:checkbox wire:model="restoreReverseCredit" label="Tarik kembali saldo deposit pelanggan sebesar Rp {{ number_format($voidDepositTx->amount, 0, ',', '.') }}" />
+                            @else
+                                <div class="text-red-600 dark:text-red-400">
+                                    Saldo deposit pelanggan saat ini tidak mencukupi untuk ditarik otomatis. Harap sesuaikan pembayaran secara manual setelah restore.
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
+                    @if($voidCashRefundTx)
+                        <div class="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-300">
+                            Pesanan ini tercatat pernah melakukan <strong>Refund Tunai</strong> Rp {{ number_format($voidCashRefundTx->amount, 0, ',', '.') }} saat di-void. Harap periksa kembali riwayat pembayaran setelah dipulihkan.
+                        </div>
+                    @endif
+
+                    @if($hasVoidedSpk)
+                        <div class="p-3 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-lg text-xs">
+                            <flux:checkbox wire:model="restoreVoidedSpk" label="Aktifkan kembali SPK Produksi yang ikut dibatalkan bersama SO ini" />
+                        </div>
+                    @endif
+
+                    <flux:textarea wire:model="restoreNotes" rows="2" label="Catatan Pemulihan (Opsional)" placeholder="Alasan pesanan dipulihkan..." />
+                </div>
+
+                <div class="flex justify-end gap-2 mt-6">
+                    <flux:button variant="ghost" wire:click="$set('showRestoreModal', false)">Batal</flux:button>
+                    <flux:button variant="primary" class="!bg-emerald-600 hover:!bg-emerald-700 !text-white" icon="arrow-uturn-left" wire:click="restoreOrder" wire:loading.attr="disabled">
+                        Ya, Pulihkan Pesanan
+                    </flux:button>
                 </div>
             </div>
         @endif

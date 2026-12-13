@@ -18,18 +18,25 @@ state([
             ];
         }
         
-        // Tampilan default untuk peran lain
-        return [
-            'pending_approval' => ['title' => 'Menunggu Persetujuan', 'color' => 'amber'],
+        $cols = [];
+        if (requires_sales_approval()) {
+            $cols['pending_approval'] = ['title' => 'Menunggu Persetujuan', 'color' => 'amber'];
+        }
+        $cols += [
             'processing' => ['title' => 'Diproses Gudang', 'color' => 'blue'],
             'packing' => ['title' => 'Packing', 'color' => 'purple'],
             'shipping' => ['title' => 'Pengiriman', 'color' => 'orange'],
             'arrived' => ['title' => 'Sampai', 'color' => 'teal'],
             'completed' => ['title' => 'Selesai', 'color' => 'emerald'],
-            'void' => ['title' => 'Dibatalkan (Void)', 'color' => 'red'],
-            'archived' => ['title' => 'Arsip', 'color' => 'zinc'],
-            'merged' => ['title' => 'Digabungkan', 'color' => 'zinc'],
         ];
+        if (!is_solo_mode()) {
+            $cols += [
+                'void' => ['title' => 'Dibatalkan (Void)', 'color' => 'red'],
+                'archived' => ['title' => 'Arsip', 'color' => 'zinc'],
+                'merged' => ['title' => 'Digabungkan', 'color' => 'zinc'],
+            ];
+        }
+        return $cols;
     },
     'viewMode' => session('sales_view_mode', 'kanban'), // Default view
     'search' => '',
@@ -172,6 +179,11 @@ $kanbanOrders = computed(function () {
                                ->limit($limit)
                                ->pluck('sales_orders.id')
                                ->toArray();
+        } elseif ($status === 'void') {
+            $statusIds = $query->whereIn('sales_orders.status', ['void', 'rejected', 'cancelled'])
+                               ->limit($limit)
+                               ->pluck('sales_orders.id')
+                               ->toArray();
         } else {
             $statusIds = $query->where('sales_orders.status', $status)
                                ->limit($limit)
@@ -194,7 +206,13 @@ $kanbanOrders = computed(function () {
         
     return $orders->groupBy(function($so) {
         $st = $so->status ?? 'pending_approval';
-        return $st === 'pending_outbound' ? 'packing' : $st;
+        if ($st === 'pending_outbound') {
+            return 'packing';
+        }
+        if (in_array($st, ['void', 'rejected', 'cancelled'])) {
+            return 'void';
+        }
+        return $st;
     });
 });
 
@@ -406,6 +424,11 @@ on([
                                             <span class="truncate max-w-[80px]">{{ $order->courierVendor->name }}</span>
                                         </a>
                                     @endif
+                                    @if($statusKey === 'void')
+                                        <span class="text-[8px] font-black text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-900/40 border border-red-200 dark:border-red-800/60 px-1 py-px rounded shadow-sm w-max">
+                                            {{ $order->status === 'rejected' ? 'DITOLAK' : ($order->status === 'cancelled' ? 'DIBATALKAN' : 'VOID') }}
+                                        </span>
+                                    @endif
                                     @if($order->status === 'merged')
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
                                             <flux:icon.arrow-path-rounded-square class="w-3 h-3" />
@@ -542,7 +565,7 @@ on([
                                         <div class="flex items-center gap-2">
                                             
                                             {{-- Tombol Pembayaran --}}
-                                            @if(!in_array($statusKey, ['completed', 'archived']))
+                                            @if(!in_array($statusKey, ['completed', 'archived', 'void']))
                                                 @canany(['sales.payment.create', 'sales.payment.validate'])
                                                     <flux:button size="sm" variant="subtle" icon="banknotes" class="!h-6 !w-6 !p-0 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/50" title="Pembayaran" wire:click.stop="$dispatch('open-payment-modal', { orderId: {{ $order->id }} })" />
                                                 @endcanany
@@ -709,8 +732,14 @@ on([
                                 </flux:table.cell>
                                 
                                 <flux:table.cell class="card-status-overlay">
-                                    @php $col = $this->columns[$order->status] ?? ['title' => $order->status, 'color' => 'zinc']; @endphp
-                                    <flux:badge size="sm" color="{{ $col['color'] }}" class="whitespace-nowrap">{{ $col['title'] }}</flux:badge>
+                                    @if(array_key_exists($order->status, $this->columns))
+                                        @php $col = $this->columns[$order->status]; @endphp
+                                        <flux:badge size="sm" color="{{ $col['color'] }}" class="whitespace-nowrap">{{ $col['title'] }}</flux:badge>
+                                    @elseif(in_array($order->status, ['rejected', 'cancelled']))
+                                        <flux:badge size="sm" color="red" class="whitespace-nowrap">{{ $order->status === 'rejected' ? 'Ditolak' : 'Dibatalkan' }}</flux:badge>
+                                    @else
+                                        <flux:badge size="sm" color="zinc" class="whitespace-nowrap">{{ $order->status }}</flux:badge>
+                                    @endif
                                 </flux:table.cell>
                                 
                                 <flux:table.cell>
@@ -748,6 +777,9 @@ on([
     <livewire:sales-order.shipping-modal />
     <livewire:sales-order.arrived-modal />
     <livewire:sales-order.completed-modal />
+    <livewire:work-order.prod-detail-modal />
+    <livewire:work-order.fulfillment-modal />
+    <livewire:request.custom-bom-modal />
     <livewire:global.vendor-gallery-modal />
     <livewire:global.vendor-form-modal />
 

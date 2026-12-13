@@ -51,5 +51,3 @@
 <div x-data @barcode-scanned.window="if (window.Livewire) { window.Livewire.dispatch('barcode-scanned', { code: $event.detail.code }); }"></div>
 <x-camera-scanner />
 
-</script>
-

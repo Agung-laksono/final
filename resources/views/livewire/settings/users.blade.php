@@ -1,6 +1,6 @@
 <?php
 
-use function Livewire\Volt\{state, on, with, usesPagination};
+use function Livewire\Volt\{state, on, with, mount, usesPagination};
 use App\Models\User;
 use Spatie\Permission\Models\Role;
 
@@ -17,6 +17,8 @@ state([
     'newUserPhone' => '',
     'newUserPassword' => '',
     'newUserPasswordConfirmation' => '',
+    'newUserRoles' => [],
+    'newUserWarehouses' => [],
     
     // Edit User form state
     'editUserId' => null,
@@ -27,6 +29,21 @@ state([
     'editUserPassword' => '',
     'editUserPasswordConfirmation' => '',
 ]);
+
+mount(function () {
+    $singleWh = app(\App\Services\BusinessModeService::class)->getSingleWarehouseId();
+    if ($singleWh) {
+        $this->newUserWarehouses = [$singleWh];
+    }
+});
+
+$getAvailableRoles = function () {
+    return Role::where('name', '!=', 'Super Admin')->orderBy('name')->pluck('name')->toArray();
+};
+
+$getAvailableWarehouses = function () {
+    return \Modules\Inventory\Models\Warehouse::orderBy('name')->get();
+};
 
 $getUsers = function () {
     return User::query()
@@ -54,17 +71,29 @@ $createUser = function () {
         'newUserPassword' => 'required|string|min:8|same:newUserPasswordConfirmation',
     ]);
 
-    User::create([
+    $createdUser = User::create([
         'name' => $this->newUserName,
         'username' => \Illuminate\Support\Str::lower($this->newUserUsername),
         'email' => $this->newUserEmail,
         'phone' => $this->newUserPhone,
         'password' => \Illuminate\Support\Facades\Hash::make($this->newUserPassword),
     ]);
+
+    if (! empty($this->newUserRoles)) {
+        $createdUser->syncRoles($this->newUserRoles);
+    }
+
+    if (! empty($this->newUserWarehouses)) {
+        $createdUser->warehouses()->sync($this->newUserWarehouses);
+    } elseif ($singleWh = app(\App\Services\BusinessModeService::class)->getSingleWarehouseId()) {
+        $createdUser->warehouses()->sync([$singleWh]);
+    }
     
-    $this->reset('newUserName', 'newUserUsername', 'newUserEmail', 'newUserPhone', 'newUserPassword', 'newUserPasswordConfirmation');
+    $this->reset('newUserName', 'newUserUsername', 'newUserEmail', 'newUserPhone', 'newUserPassword', 'newUserPasswordConfirmation', 'newUserRoles');
+    $singleWh = app(\App\Services\BusinessModeService::class)->getSingleWarehouseId();
+    $this->newUserWarehouses = $singleWh ? [$singleWh] : [];
     
-    \Flux::toast('Pengguna berhasil didaftarkan!', variant: 'success');
+    \Flux::toast('Pengguna berhasil didaftarkan beserta hak aksesnya!', variant: 'success');
     \Flux::modal('create-user-modal')->close();
 };
 
@@ -214,21 +243,45 @@ on(['role-updated' => function () {
     @endif
 
     {{-- Modal Tambah User --}}
-    <flux:modal name="create-user-modal" class="md:w-96">
-        <form wire:submit="createUser" class="space-y-6">
+    <flux:modal name="create-user-modal" class="md:w-[500px]">
+        <form wire:submit="createUser" class="space-y-4">
             <div>
-                <flux:heading size="lg">Tambah Pengguna Baru</flux:heading>
+                <flux:heading size="lg">Tambah Karyawan / Pengguna Baru</flux:heading>
                 <flux:subheading>
-                    Daftarkan akun karyawan baru ke dalam sistem.
+                    Daftarkan akun karyawan baru dan langsung pilih bagian/perannya.
                 </flux:subheading>
             </div>
 
             <flux:input wire:model="newUserName" label="Nama Lengkap" required />
-            <flux:input wire:model="newUserUsername" label="Username" placeholder="tanpa_spasi" required x-on:input="$el.value = $el.value.toLowerCase()" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <flux:input wire:model="newUserUsername" label="Username" placeholder="tanpa_spasi" required x-on:input="$el.value = $el.value.toLowerCase()" />
+                <flux:input wire:model="newUserPhone" label="Nomor WhatsApp / HP" placeholder="081234567890" />
+            </div>
             <flux:input wire:model="newUserEmail" type="email" label="Alamat Email" required />
-            <flux:input wire:model="newUserPhone" label="Nomor WhatsApp / HP" placeholder="Contoh: 081234567890" description="Untuk WhatsApp AI Bot & Notifikasi Laporan Eksekutif." />
-            <flux:input wire:model="newUserPassword" type="password" label="Kata Sandi" required viewable />
-            <flux:input wire:model="newUserPasswordConfirmation" type="password" label="Konfirmasi Kata Sandi" required viewable />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <flux:input wire:model="newUserPassword" type="password" label="Kata Sandi" required viewable />
+                <flux:input wire:model="newUserPasswordConfirmation" type="password" label="Konfirmasi Kata Sandi" required viewable />
+            </div>
+
+            <div class="pt-2 border-t border-zinc-200 dark:border-zinc-700 space-y-3">
+                <flux:checkbox.group wire:model="newUserRoles" label="Peran / Bagian (boleh pilih lebih dari 1)">
+                    <div class="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1">
+                        @foreach($this->getAvailableRoles() as $role)
+                            <flux:checkbox :value="$role" :label="$role" />
+                        @endforeach
+                    </div>
+                </flux:checkbox.group>
+
+                @if($this->getAvailableWarehouses()->count() > 1)
+                    <flux:checkbox.group wire:model="newUserWarehouses" label="Akses Gudang">
+                        <div class="grid grid-cols-2 gap-2">
+                            @foreach($this->getAvailableWarehouses() as $wh)
+                                <flux:checkbox :value="$wh->id" :label="$wh->name" />
+                            @endforeach
+                        </div>
+                    </flux:checkbox.group>
+                @endif
+            </div>
 
             <div class="flex mt-6 gap-2">
                 <flux:spacer />

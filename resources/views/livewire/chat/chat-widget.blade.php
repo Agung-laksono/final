@@ -507,23 +507,16 @@
                                 x-init="
                                     $el.addEventListener('input', function() {
                                         hasText = this.value.trim().length > 0;
-                                        
                                         this.style.height = 'auto';
                                         this.style.height = Math.min(this.scrollHeight, 96) + 'px';
 
-                                        // Trigger whisper (typing) dengan teknik Debounce (Start/Stop)
                                         if ($wire.activeConversationId && window.Echo && !isActiveAi) {
-                                            // Jika belum berstatus mengetik, kirim sinyal START
                                             if (!isLocalTyping) {
                                                 isLocalTyping = true;
                                                 window.Echo.private('chat.' + $wire.activeConversationId)
                                                     .whisper('typing', { name: '{{ auth()->user()->name ?? 'User' }}' });
                                             }
-                                            
-                                            // Reset timer setiap kali tombol ditekan
                                             if (localTypingTimeout) clearTimeout(localTypingTimeout);
-                                            
-                                            // Jika diam 5 detik, kirim sinyal STOP
                                             localTypingTimeout = setTimeout(() => {
                                                 if (isLocalTyping) {
                                                     isLocalTyping = false;
@@ -535,7 +528,6 @@
                                     });
                                 "
                                 @blur="
-                                    // Jika form tidak aktif (blur), matikan indikator
                                     if (isLocalTyping && $wire.activeConversationId && window.Echo) {
                                         isLocalTyping = false;
                                         if (localTypingTimeout) clearTimeout(localTypingTimeout);
@@ -543,30 +535,22 @@
                                     }
                                 "
                                 @keydown.enter="
-                                    // Deteksi perangkat mobile/sentuh
                                     let isMobile = window.innerWidth <= 768 || ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-                                    
-                                    // Di HP, tombol Enter/Return keyboard selalu membuat baris baru (default).
-                                    // Abaikan logika pengiriman agar user bisa mengetik baris baru dengan mudah.
                                     if (isMobile) return;
 
-                                    // Logika khusus Desktop
                                     if (!$event.shiftKey) {
-                                        $event.preventDefault(); // Mencegah Enter bawaan (newline) hanya jika bukan Shift+Enter
+                                        $event.preventDefault();
                                         if ($el.value.trim() || attachments.length > 0) {
-                                            // Matikan typing indicator seketika saat pesan dikirim
                                             if (isLocalTyping && $wire.activeConversationId && window.Echo) {
                                                 isLocalTyping = false;
                                                 if (localTypingTimeout) clearTimeout(localTypingTimeout);
                                                 window.Echo.private('chat.' + $wire.activeConversationId).whisper('stop-typing');
                                             }
-                                            
                                             $wire.sendMessage();
                                             $el.style.height = 'auto';
                                             hasText = false;
                                         }
                                     }
-                                    // Jika Shift+Enter di Desktop, biarkan perilaku bawaan berjalan (menambah baris baru di textarea)
                                 "
                             ></textarea>
                         </div>

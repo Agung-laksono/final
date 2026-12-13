@@ -90,6 +90,15 @@ $refreshItems = function() {
                 }
             }
             
+            $availableLabels = $recipeItem->item->requires_label
+                ? ItemLabel::where('item_id', $recipeItem->item_id)
+                    ->where('status', 'in_stock')
+                    ->orderBy('id')
+                    ->limit(15)
+                    ->get(['id', 'label_code'])
+                    ->toArray()
+                : [];
+
             $newItems[] = [
                 'item_id' => $recipeItem->item_id,
                 'name' => $recipeItem->item->name,
@@ -104,6 +113,7 @@ $refreshItems = function() {
                 'stock' => $stock,
                 'input_qty' => $currentInputQty,
                 'scanned_labels' => $currentScanned,
+                'available_labels' => $availableLabels,
                 'request_status' => $existingRequest ? $existingRequest->status : null,
                 'request_qty' => $existingRequest ? $existingRequest->requested_qty : 0,
             ];
@@ -116,16 +126,18 @@ $refreshItems = function() {
     }
 };
 
-on(['open-fulfillment-modal' => function ($orderId) {
-    $this->orderId = $orderId;
-    $this->order = ProductionOrder::with('item')->find($orderId);
-    $this->notes = '';
-    $this->items = [];
-    
-    $this->refreshItems();
-    
-    $this->show = true;
-}]);
+on([
+    'open-prod-fulfillment-modal' => function ($orderId) {
+        $this->orderId = $orderId;
+        $this->order = ProductionOrder::with('item')->find($orderId);
+        $this->notes = '';
+        $this->items = [];
+
+        $this->refreshItems();
+
+        $this->show = true;
+    },
+]);
 
 on(['echo:inventory,InventoryUpdated' => function () {
     if ($this->show) {
@@ -465,17 +477,24 @@ $save = function () {
                                         @if($item['stock'] <= 0)
                                             <div class="text-center text-[10px] font-bold text-red-500 bg-red-50 dark:bg-red-900/20 py-1 rounded border border-red-100 dark:border-red-900/50">Kosong</div>
                                         @else
-                                            <flux:input type="number" inputmode="numeric" pattern="[0-9]*" wire:model.blur="items.{{ $index }}.input_qty" 
-                                                min="0" 
-                                                max="{{ min($item['remaining_needed'], $item['stock']) }}" 
-                                                x-on:input="
-                                                    let maxVal = {{ min($item['remaining_needed'], $item['stock']) }};
-                                                    if(Number($el.value) > maxVal) { 
-                                                        $el.value = maxVal; 
-                                                        $el.dispatchEvent(new Event('input')); 
-                                                    }
-                                                "
-                                                class="w-full text-center !h-7 text-xs" />
+                                            <div class="flex items-center gap-1">
+                                                <flux:input type="number" inputmode="numeric" pattern="[0-9]*" wire:model.blur="items.{{ $index }}.input_qty" 
+                                                    min="0" 
+                                                    max="{{ min($item['remaining_needed'], $item['stock']) }}" 
+                                                    x-on:input="
+                                                        let maxVal = {{ min($item['remaining_needed'], $item['stock']) }};
+                                                        if(Number($el.value) > maxVal) { 
+                                                            $el.value = maxVal; 
+                                                            $el.dispatchEvent(new Event('input')); 
+                                                        }
+                                                    "
+                                                    class="w-full text-center !h-7 text-xs" />
+                                                @if($item['remaining_needed'] > 0 && $item['input_qty'] < min($item['remaining_needed'], $item['stock']))
+                                                    <button type="button" wire:click="$set('items.{{ $index }}.input_qty', {{ min($item['remaining_needed'], $item['stock']) }})" class="text-[9px] font-bold text-indigo-600 hover:underline shrink-0" title="Isi otomatis">
+                                                        Maks
+                                                    </button>
+                                                @endif
+                                            </div>
                                         @endif
                                     @endif
                                 </div>
@@ -495,6 +514,23 @@ $save = function () {
                                 @else
                                     <span class="text-zinc-500">{{ $item['request_status'] }} &middot; {{ $item['request_qty'] }} {{ $item['unit'] }}</span>
                                 @endif
+                            </div>
+                        @endif
+
+                        @if($item['requires_label'] && !empty($item['available_labels']) && $item['input_qty'] < $item['remaining_needed'])
+                            <div class="pt-1.5 border-t border-dashed border-zinc-200 dark:border-zinc-700">
+                                <div class="text-[9px] text-zinc-500 mb-1">Pilih Cepat ID Tersedia (atau scan barcode):</div>
+                                <div class="flex flex-wrap gap-1">
+                                    @foreach($item['available_labels'] as $avail)
+                                        @php $alreadyPicked = collect($item['scanned_labels'])->contains('id', $avail['id']); @endphp
+                                        <button type="button"
+                                            wire:click="$dispatch('barcode-scanned', { code: '{{ $avail['label_code'] }}' })"
+                                            @disabled($alreadyPicked)
+                                            class="px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors {{ $alreadyPicked ? 'bg-emerald-100 text-emerald-700 border-emerald-300 opacity-60 cursor-default' : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border-zinc-300 dark:border-zinc-600 hover:border-indigo-500 hover:text-indigo-600' }}">
+                                            {{ $avail['label_code'] }}
+                                        </button>
+                                    @endforeach
+                                </div>
                             </div>
                         @endif
 

@@ -21,9 +21,7 @@ rules([
 ]);
 
 $accounts = computed(function () {
-    return FinanceAccount::when(!auth()->user()->hasRole('Super Admin'), function($q) {
-        $q->where('user_id', auth()->id());
-    })->orderBy('name')->get();
+    return FinanceAccount::accessibleBy()->orderBy('name')->get();
 });
 
 

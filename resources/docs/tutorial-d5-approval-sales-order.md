@@ -1,82 +1,38 @@
 # ✅ Tutorial D.5 — Approval Sales Order
 
-**Durasi video:** ~8 menit | **Role:** Kepala Sales
+**Role:** Kepala Sales, Manager, Super Admin *(Aktif saat `require_sales_approval = ON` pada Mode Tim atau Mode +1 dengan area Sales terdelegasi)*
 
 ---
 
-## Tujuan Tutorial
+## Tujuan
 
-Cara mereview dan menyetujui atau menolak Sales Order yang diajukan oleh Staf Sales.
+Cara meninjau, menyesuaikan, menyetujui, atau menolak Sales Order yang berstatus `Menunggu Persetujuan`.
 
 ---
 
 ## Langkah-Langkah
 
-### 1. Melihat SO yang Menunggu Approval
+### 1. Menemukan SO yang Menunggu Persetujuan
+1. Buka **PENJUALAN → Daftar Sales Order** (`/sales/orders`).
+2. Lihat kolom **Menunggu Persetujuan** (`pending_approval`).
 
-Dua cara untuk menemukan SO pending:
+### 2. Membuka Modal Persetujuan Pesanan
+Klik kartu/tombol review pada SO untuk membuka **Modal Persetujuan Pesanan**, yang menampilkan seluruh informasi kunci:
+- Nomor SO, tanggal order, **badge deadline**, pembuat SO, dan **Brand**
+- Data pelanggan, kurir/ekspedisi, dan alamat pengiriman tujuan
+- Rincian item pesanan beserta **stok fisik & ATP**, atribut custom, serta lampiran bila ada
+- Rincian biaya (`Subtotal`, `Ongkir`, `Diskon`, `Pajak`, `Total Nilai`)
+- Ringkasan status pembayaran yang memisahkan nominal **Tervalidasi (`verified`)**, **Pending Verifikasi**, dan **Sisa Tagihan** + riwayat pembayaran
 
-**Cara 1 — Melalui Badge Notifikasi**
-- Badge angka merah di menu **PENJUALAN** menunjukkan jumlah SO yang menunggu
-
-**Cara 2 — Filter di Daftar SO**
-1. Klik menu **PENJUALAN → Daftar Sales Order**
-2. Filter status: **Menunggu Approval**
-3. Muncul semua SO yang menunggu persetujuan Anda
-
-### 2. Mereview Detail SO
-
-1. Klik nama/nomor SO untuk membuka **Modal Detail SO**
-2. Cek semua informasi:
-   - **Pelanggan** — siapa yang memesan?
-   - **Item barang** — apa saja yang dipesan, berapa jumlahnya?
-   - **Harga** — apakah harga jual sudah sesuai kebijakan?
-   - **Diskon** — apakah diskon yang diberikan wajar?
-   - **Total nilai** — sesuai dengan kontrak/kesepakatan?
-   - **Catatan** — ada instruksi khusus?
-
-### 3. Menyetujui SO (Approve)
-
-Jika semua data sudah benar:
-
-1. Klik tombol **✓ Setujui** di modal detail SO
-2. Konfirmasi dengan klik **Ya, Setujui**
-3. Status SO berubah menjadi **Diproses**
-4. Notifikasi otomatis dikirim ke **Staf Gudang** untuk menyiapkan barang
-
-### 4. Menolak SO (Reject)
-
-Jika ada yang perlu direvisi:
-
-1. Klik tombol **✗ Tolak**
-2. Masukkan **Alasan Penolakan** (wajib diisi)
-3. Klik **Konfirmasi Tolak**
-4. Status SO menjadi **Ditolak**
-5. Staf Sales menerima notifikasi dan bisa membuat SO baru
+### 3. Mengambil Keputusan
+- **✓ Setujui**: Status SO berubah menjadi **`Diproses`**, catatan reviewer tersimpan, dan sistem mengecek kecukupan stok (membuat tiket `/inventory/requests` jika defisit).
+- **✎ Sesuaikan**: Mengarahkan ke form edit SO untuk mengubah item/harga/deadline sebelum disetujui.
+- **✕ Tolak**: Memunculkan **modal konfirmasi penolakan** (catatan alasan wajib diisi) dan memindahkan SO ke kolom **`Dibatalkan (Void)`** dengan label `Ditolak`.
 
 ---
 
-## Yang Perlu Diperhatikan
-
-- SO yang disetujui **tidak bisa dibatalkan** kecuali oleh Super Admin atau Manager
-- Jika harga perlu direvisi, **tolak dulu** dan minta Staf Sales buat ulang
-- SO yang ditolak tidak mengurangi stok barang
-
----
-
-## Alur Setelah Approval
-
-```
-SO Disetujui ✅
-    ↓
-Staf Gudang: Siapkan barang & packing
-    ↓
-Konfirmasi pengiriman
-    ↓
-Sales: Upload bukti bayar pelanggan
-    ↓
-Finance: Validasi pembayaran → SO Selesai
-```
+## Pembatalan (Void) & Pemulihan (Restore)
+- Pada **Modal Detail SO** di kolom `Dibatalkan (Void)`, pengguna berwenang dapat membuka menu lanjutan (ikon titik tiga `...`) untuk melakukan **Pulihkan (`Restore`)** pesanan kembali ke antrean aktif sesuai aturan workflow.
 
 ---
 

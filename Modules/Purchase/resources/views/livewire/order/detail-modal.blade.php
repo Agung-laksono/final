@@ -1,7 +1,15 @@
 <?php
 
-use function Livewire\Volt\{state, on};
+use function Livewire\Volt\{state, on, computed, usesFileUploads, updated};
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Modules\Finance\Models\FinanceAccount;
+use Modules\Finance\Models\FinanceCategory;
+use Modules\Finance\Services\FinanceService;
 use Modules\Purchase\Models\PurchaseOrder;
+use Modules\Purchase\Models\PurchasePayment;
+
+usesFileUploads();
 
 state([
     'show' => false,
@@ -11,7 +19,47 @@ state([
     'showMergeModal' => false,
     'mergeCandidateIds' => [],
     'showUnmergeCurrentConfirm' => false,
+    'showPaymentModal' => false,
+    'paymentAmount' => '',
+    'paymentDate' => '',
+    'financeAccountId' => '',
+    'paymentMethod' => 'transfer',
+    'paymentNotes' => '',
+    'proof' => null,
 ]);
+
+$canManagePoPayment = computed(function () {
+    $user = auth()->user();
+    if (! $user || is_area_delegated('finance')) {
+        return false;
+    }
+
+    return $user->hasAnyRole(['Super Admin', 'Manager']) || $user->can('finance.payables.create');
+});
+
+$paymentAccounts = computed(function () {
+    if (! $this->canManagePoPayment) {
+        return collect();
+    }
+
+    return FinanceAccount::where('is_active', true)->get();
+});
+
+$poTotalPaid = computed(function () {
+    if (! $this->order) {
+        return 0;
+    }
+
+    return (float) $this->order->payments()->where('status', 'verified')->sum('amount');
+});
+
+$poRemainingBalance = computed(function () {
+    if (! $this->order) {
+        return 0;
+    }
+
+    return max(0, (float) $this->order->total_amount - $this->poTotalPaid);
+});
 
 $getMergeCandidates = function () {
     if (!$this->order || !$this->order->vendor_id) return collect();
@@ -26,7 +74,7 @@ $getMergeCandidates = function () {
 };
 
 $openMergeModal = function () {
-    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin']), 403);
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'), 403);
     $candidates = $this->getMergeCandidates();
     if ($candidates->isEmpty()) {
         \Flux::toast('Tidak ada pesanan aktif lain dari vendor ini yang bisa digabungkan.', variant: 'warning');
@@ -46,7 +94,7 @@ $toggleMergeCandidate = function ($id) {
 };
 
 $executeMergeIntoCurrent = function () {
-    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin']), 403);
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'), 403);
     if (empty($this->mergeCandidateIds)) {
         \Flux::toast('Pilih minimal satu pesanan untuk digabungkan.', variant: 'danger');
         return;
@@ -120,7 +168,7 @@ $executeMergeIntoCurrent = function () {
 };
 
 $executeUnmergeChild = function ($childId) {
-    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin']), 403);
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'), 403);
     $child = PurchaseOrder::findOrFail($childId);
     abort_unless($child->status === 'merged' && $child->merged_into_po_id == $this->order->id, 422);
 
@@ -170,7 +218,7 @@ $executeUnmergeChild = function ($childId) {
 };
 
 $executeUnmergeCurrent = function () {
-    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin']), 403);
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'), 403);
     $child = PurchaseOrder::findOrFail($this->order->id);
     abort_unless($child->status === 'merged' && $child->merged_into_po_id, 422);
 
@@ -221,23 +269,182 @@ $executeUnmergeCurrent = function () {
     \App\Events\KanbanUpdated::safeDispatch('purchase_order');
 };
 
-on(['open-detail-modal' => function ($orderId) {
-    $this->order = PurchaseOrder::with(['vendor', 'items.item.unit', 'creator', 'payments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->findOrFail($orderId);
+on(['open-purchase-detail-modal' => function ($orderId) {
+    $this->order = PurchaseOrder::with(['vendor', 'items.item.unit', 'creator', 'payments.financeAccount', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->findOrFail($orderId);
     $this->show = true;
     $this->showVoidModal = false;
     $this->showMergeModal = false;
     $this->showUnmergeCurrentConfirm = false;
+    $this->showPaymentModal = false;
     $this->mergeCandidateIds = [];
     $this->voidRefundType = 'vendor_credit';
 }]);
 
+updated(['paymentAmount' => function ($value) {
+    if (! $this->order || $value === '' || $value === null) {
+        return;
+    }
+
+    $maxPayable = $this->poRemainingBalance;
+    $this->validate([
+        'paymentAmount' => 'numeric|max:' . max(0, $maxPayable),
+    ], [
+        'paymentAmount.max' => 'Nominal tidak boleh melebihi sisa tagihan (Maks: Rp ' . number_format(max(0, $maxPayable), 0, ',', '.') . ').',
+    ]);
+}]);
+
+$openPaymentModal = function () {
+    abort_unless($this->canManagePoPayment, 403);
+    if (! $this->order) {
+        return;
+    }
+
+    $this->resetValidation();
+    $this->order = PurchaseOrder::with(['vendor', 'items.item.unit', 'creator', 'payments.financeAccount', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->findOrFail($this->order->id);
+    $this->paymentAmount = '';
+    $this->paymentDate = date('Y-m-d');
+    $this->paymentMethod = 'transfer';
+    $this->paymentNotes = '';
+    $this->proof = null;
+    $this->financeAccountId = $this->paymentAccounts->count() === 1 ? (string) $this->paymentAccounts->first()->id : '';
+    $this->showPaymentModal = true;
+};
+
+$processDirectPayment = function () {
+    abort_unless($this->canManagePoPayment, 403);
+    if (! $this->order) {
+        return;
+    }
+
+    $sisa = $this->poRemainingBalance;
+    if ($sisa <= 0) {
+        \Flux::toast('Tagihan PO ini sudah lunas.', variant: 'info');
+        return;
+    }
+
+    $this->validate([
+        'paymentAmount' => 'required|numeric|min:1|max:' . max(0, $sisa),
+        'paymentDate' => 'required|date',
+        'paymentMethod' => 'required|string|max:50',
+        'financeAccountId' => [
+            'required',
+            'exists:finance_accounts,id',
+            function ($attribute, $value, $fail) {
+                $account = FinanceAccount::find($value);
+                if ($account && (float) $account->current_balance < (float) $this->paymentAmount) {
+                    $fail('Saldo rekening (' . $account->name . ') tidak mencukupi.');
+                }
+            },
+        ],
+        'paymentNotes' => 'nullable|string',
+    ], [
+        'paymentAmount.max' => 'Nominal tidak boleh melebihi sisa tagihan (Maks: Rp ' . number_format(max(0, $sisa), 0, ',', '.') . ').',
+    ]);
+
+    if ($this->proof && ! is_string($this->proof)) {
+        $this->validate(['proof' => 'image|max:2048']);
+    }
+
+    DB::beginTransaction();
+    try {
+        $proofPath = null;
+        if ($this->proof) {
+            if (is_string($this->proof) && str_starts_with($this->proof, 'data:image')) {
+                [, $data] = explode(';', $this->proof);
+                [, $data] = explode(',', $data);
+                $decoded = base64_decode($data);
+
+                $filename = 'purchase_payments/' . uniqid() . '.webp';
+                Storage::disk('public')->put($filename, $decoded);
+                $proofPath = $filename;
+            } else {
+                $proofPath = $this->proof->store('purchase_payments', 'public');
+            }
+        }
+
+        $payment = PurchasePayment::create([
+            'purchase_order_id' => $this->order->id,
+            'amount' => $this->paymentAmount,
+            'payment_date' => $this->paymentDate,
+            'payment_method' => $this->paymentMethod,
+            'notes' => $this->paymentNotes,
+            'finance_account_id' => $this->financeAccountId,
+            'proof_path' => $proofPath,
+            'created_by' => auth()->id(),
+            'status' => 'verified',
+            'verified_by' => auth()->id(),
+            'verified_at' => now(),
+        ]);
+
+        $categoryId = FinanceCategory::where('name', 'Bahan Baku & Material')->value('id');
+        app(FinanceService::class)->recordTransaction(
+            accountId: $this->financeAccountId,
+            type: 'expense',
+            amount: $this->paymentAmount,
+            date: $this->paymentDate,
+            description: 'Pembayaran PO: ' . $this->order->po_number . ($this->paymentNotes ? ' - ' . $this->paymentNotes : ''),
+            reference: $payment,
+            categoryId: $categoryId,
+            createdBy: auth()->id()
+        );
+
+        DB::commit();
+
+        $this->order = PurchaseOrder::with(['vendor', 'items.item.unit', 'creator', 'payments.financeAccount', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->findOrFail($this->order->id);
+        $this->paymentAmount = '';
+        $this->paymentDate = date('Y-m-d');
+        $this->paymentNotes = '';
+        $this->proof = null;
+        $this->financeAccountId = $this->paymentAccounts->count() === 1 ? (string) $this->paymentAccounts->first()->id : '';
+
+        $this->dispatch('po-payment-saved');
+        $this->dispatch('reset-cropper');
+        $this->dispatch('status-updated');
+        $this->dispatch('refresh-purchase-orders');
+        \App\Events\KanbanUpdated::safeDispatch('purchase_order');
+        \App\Events\KanbanUpdated::safeDispatch('finance_payables');
+        \Flux::toast('Pembayaran PO berhasil dicatat ke buku besar.', variant: 'success');
+    } catch (\Exception $e) {
+        DB::rollBack();
+        \Flux::toast('Terjadi kesalahan: ' . $e->getMessage(), variant: 'danger');
+    }
+};
+
 $voidOrder = function (\App\Services\VoidService $voidService) {
-    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin']), 403);
+    abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'), 403);
     $voidService->voidPurchaseOrder($this->order, $this->voidRefundType);
     $this->showVoidModal = false;
     $this->show = false;
     $this->dispatch('refresh-purchase-orders');
     \Flux::toast('Pesanan Pembelian berhasil dibatalkan (Void).', variant: 'success');
+};
+
+$archiveCompleted = function () {
+    abort_unless(auth()->user()->can('purchase.order.update'), 403);
+    if (! $this->order || $this->order->status !== 'completed') {
+        return;
+    }
+
+    $po = PurchaseOrder::with('items.queueFulfillments.purchaseQueue')->find($this->order->id);
+    if ($po) {
+        $po->status = 'archived';
+        $po->save();
+
+        foreach ($po->items as $item) {
+            foreach ($item->queueFulfillments as $fulfillment) {
+                if ($fulfillment->purchaseQueue && $fulfillment->purchaseQueue->status === 'completed') {
+                    $fulfillment->purchaseQueue->status = 'archived';
+                    $fulfillment->purchaseQueue->save();
+                }
+            }
+        }
+
+        $this->show = false;
+        $this->dispatch('status-updated');
+        $this->dispatch('refresh-purchase-orders');
+        \App\Events\KanbanUpdated::safeDispatch('purchase_order');
+        \Flux::toast('PO berhasil diarsipkan.', variant: 'success');
+    }
 };
 
 $archiveDraft = function () {
@@ -399,7 +606,7 @@ $getStatusBadge = function ($status) {
                             @endif
                         </div>
                     </div>
-                    @if(auth()->user()->hasAnyRole(['Manager', 'Super Admin']))
+                    @if(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'))
                         <flux:button size="xs" variant="subtle" icon="{{ $isLocked ? 'lock-closed' : 'scissors' }}" wire:click="$set('showUnmergeCurrentConfirm', true)" class="{{ $isLocked ? 'text-red-600 hover:text-red-700' : 'text-amber-600 hover:text-amber-700' }} shrink-0">
                             {{ $isLocked ? 'Pemisahan Terkunci' : 'Pisahkan PO Ini' }}
                         </flux:button>
@@ -438,7 +645,7 @@ $getStatusBadge = function ($status) {
                                         </span>
                                     @endif
                                 </div>
-                                @if(auth()->user()->hasAnyRole(['Manager', 'Super Admin']))
+                                @if(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'))
                                     @if($isChildLocked)
                                         <flux:button size="xs" variant="ghost" icon="lock-closed" wire:click="executeUnmergeChild({{ $childOrder->id }})" class="text-zinc-400 hover:text-red-600" title="Klik untuk info proteksi">
                                             Terkunci
@@ -603,6 +810,34 @@ $getStatusBadge = function ($status) {
                 </table>
             </div>
 
+            {{-- Ringkasan Pembayaran (Khusus Mode Solo / Finance Belum Didelegasikan) --}}
+            @if($this->canManagePoPayment && !in_array($order->status, ['draft', 'pending_approval', 'rejected', 'void', 'cancelled', 'merged', 'archived']))
+                @php
+                    $poPaidAmount = $this->poTotalPaid;
+                    $poRemaining = $this->poRemainingBalance;
+                @endphp
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/60 dark:bg-emerald-950/20 text-xs">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <span class="font-semibold text-zinc-600 dark:text-zinc-300">
+                            Terbayar: <strong class="text-emerald-700 dark:text-emerald-400">Rp {{ number_format($poPaidAmount, 0, ',', '.') }}</strong>
+                        </span>
+                        <span class="text-zinc-300 dark:text-zinc-700">|</span>
+                        @if($poRemaining > 0)
+                            <span class="font-semibold text-zinc-600 dark:text-zinc-300">
+                                Sisa Hutang: <strong class="text-rose-600 dark:text-rose-400">Rp {{ number_format($poRemaining, 0, ',', '.') }}</strong>
+                            </span>
+                        @else
+                            <span class="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
+                                <flux:icon.check-badge class="w-4 h-4" /> LUNAS
+                            </span>
+                        @endif
+                    </div>
+                    <flux:button size="xs" variant="primary" icon="banknotes" wire:click="openPaymentModal" class="!bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600">
+                        {{ $poRemaining > 0 ? 'Bayar' : 'Riwayat Bayar' }}
+                    </flux:button>
+                </div>
+            @endif
+
             {{-- Footer actions --}}
             <div x-data="{
                 clicks: 0,
@@ -621,7 +856,7 @@ $getStatusBadge = function ($status) {
             }" class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 {{-- Sisi Kiri: Trigger Titik Tiga & Tombol Batalkan (Void) --}}
                 <div class="flex items-center gap-2">
-                    @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager']))
+                    @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update'))
                         <button type="button" 
                                 @click="registerClick()" 
                                 class="p-1.5 text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300 rounded-md transition select-none opacity-40 hover:opacity-100" 
@@ -647,7 +882,7 @@ $getStatusBadge = function ($status) {
 
                 {{-- Sisi Kanan: Aksi Utama & Gabungkan PO --}}
                 <div class="flex items-center gap-2 flex-wrap justify-end">
-                    @if(auth()->user()->hasAnyRole(['Super Admin', 'Manager']) && $order->status !== 'merged')
+                    @if((auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Purchasing']) || auth()->user()->can('purchase.approve.update')) && $order->status !== 'merged')
                         @php $mergeCandidates = $this->getMergeCandidates(); @endphp
                         @if($mergeCandidates->isNotEmpty())
                             <div x-show="showAdvanced" x-cloak x-transition.opacity.duration.200ms>
@@ -665,14 +900,14 @@ $getStatusBadge = function ($status) {
                     @endif
                     @if(in_array($order->status, ['processing', 'partially_received']))
                         @can('purchase.order.update')
-                            <flux:button size="sm" variant="primary" icon="cube" class="flex-1 sm:flex-none justify-center" wire:click="$dispatch('open-receipt-modal', { orderId: {{ $order->id }} }); $set('show', false)">
+                            <flux:button size="sm" variant="primary" icon="cube" class="flex-1 sm:flex-none justify-center" wire:click="$dispatch('open-receipt-modal', { orderId: {{ $order->id }} }); $wire.set('show', false)">
                                 Terima Barang
                             </flux:button>
                         @endcan
                     @endif
                     @if($order->status === 'completed')
                         @can('purchase.order.update')
-                            <flux:button size="sm" variant="ghost" icon="archive-box" class="text-zinc-500" wire:click="confirmArchive({{ $order->id }}); $set('show', false)">
+                            <flux:button size="sm" variant="ghost" icon="archive-box" class="text-zinc-500" wire:click="archiveCompleted" wire:confirm="Arsipkan Purchase Order yang sudah selesai ini?">
                                 Arsipkan
                             </flux:button>
                         @endcan
@@ -824,6 +1059,149 @@ $getStatusBadge = function ($status) {
                             Pisahkan
                         </flux:button>
                     @endif
+                </div>
+            </div>
+        @endif
+    </x-modal>
+
+    <!-- Modal Pembayaran PO Langsung -->
+    <x-modal wire:model="showPaymentModal" maxWidth="lg">
+        @if($order && $this->canManagePoPayment)
+            @php
+                $modalPaid = $this->poTotalPaid;
+                $modalRemaining = $this->poRemainingBalance;
+            @endphp
+            <div class="p-5 sm:p-6 space-y-4" x-data="{ tab: 'history' }" x-effect="if ($wire.showPaymentModal) { tab = {{ $modalRemaining > 0 ? "'form'" : "'history'" }} }" @po-payment-saved.window="tab = 'history'">
+                <div class="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-700 pb-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <flux:icon.banknotes class="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-white leading-tight">
+                                Pembayaran PO <span class="font-mono">{{ $order->po_number }}</span>
+                            </h3>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                                {{ $order->vendor?->name ?? 'Tanpa Vendor' }} &bull; Tagihan: <strong>Rp {{ number_format($order->total_amount, 0, ',', '.') }}</strong>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-2 border-b border-zinc-200 dark:border-zinc-700 pb-px">
+                    <button type="button" @click="tab = 'history'" :class="tab === 'history' ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'" class="px-3 py-2 border-b-2 font-bold text-xs sm:text-sm transition-colors flex items-center gap-1.5">
+                        <flux:icon.clock class="w-4 h-4" />
+                        Riwayat ({{ $order->payments->count() }})
+                    </button>
+                    @if($modalRemaining > 0)
+                        <button type="button" @click="tab = 'form'" :class="tab === 'form' ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400' : 'border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'" class="px-3 py-2 border-b-2 font-bold text-xs sm:text-sm transition-colors flex items-center gap-1.5">
+                            <flux:icon.plus-circle class="w-4 h-4" />
+                            Catat Pembayaran
+                        </button>
+                    @endif
+                </div>
+
+                @if($modalRemaining > 0)
+                    <div x-show="tab === 'form'" x-cloak class="space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <div class="flex justify-between items-center mb-1.5">
+                                    <flux:label class="!mb-0 text-sm">Nominal Bayar <span class="text-red-500">*</span></flux:label>
+                                    <button type="button" wire:click="$set('paymentAmount', {{ $modalRemaining }})" class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/40 px-1.5 py-0.5 rounded hover:bg-emerald-200 transition">
+                                        LUNAS: Rp {{ number_format($modalRemaining, 0, ',', '.') }}
+                                    </button>
+                                </div>
+                                <x-rupiah-input wire:model.live.debounce.300ms="paymentAmount" max="{{ max(0, $modalRemaining) }}" placeholder="Contoh: 500.000" required />
+                                <flux:error name="paymentAmount" />
+                            </div>
+                            <div>
+                                <flux:select wire:model.live="financeAccountId" label="Rekening Sumber (Kas/Bank)" placeholder="Pilih rekening sumber dana..." required>
+                                    @foreach($this->paymentAccounts as $acc)
+                                        @php
+                                            $amountCheck = !empty($paymentAmount) ? (float) $paymentAmount : $modalRemaining;
+                                            $insufficient = (float) $acc->current_balance < $amountCheck;
+                                        @endphp
+                                        <option value="{{ $acc->id }}" {{ $insufficient ? 'disabled' : '' }}>
+                                            {{ $acc->name }} &bull; Rp {{ number_format($acc->current_balance, 0, ',', '.') }}{{ $insufficient ? ' (Saldo Kurang)' : '' }}
+                                        </option>
+                                    @endforeach
+                                </flux:select>
+                                <flux:error name="financeAccountId" />
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="space-y-3">
+                                <flux:input type="date" wire:model="paymentDate" label="Tanggal Pembayaran" required />
+                                <flux:select wire:model="paymentMethod" label="Metode Pembayaran" required>
+                                    <option value="transfer">Transfer Bank / QRIS</option>
+                                    <option value="cash">Tunai / Kas</option>
+                                </flux:select>
+                                <div>
+                                    <flux:textarea wire:model="paymentNotes" label="Catatan / Referensi" placeholder="Keterangan tambahan..." rows="2" />
+                                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                                        <button type="button" wire:click="$set('paymentNotes', 'Pelunasan PO {{ $order->po_number }}')" class="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[10px] rounded border border-emerald-200 dark:border-emerald-800/50">Pelunasan PO</button>
+                                        <button type="button" wire:click="$set('paymentNotes', 'DP PO {{ $order->po_number }}')" class="px-2 py-0.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-[10px] rounded border border-emerald-200 dark:border-emerald-800/50">DP PO</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <flux:label class="mb-1.5 text-sm">Bukti Transfer / Nota (Opsional)</flux:label>
+                                <x-image-cropper id="po-detail-payment-cropper" wire:model="proof" :image="$proof && is_string($proof) && !str_starts_with($proof, 'data:image') ? $proof : null" accept="image/*" />
+                                <flux:error name="proof" />
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-700">
+                            <flux:button variant="ghost" wire:click="$set('showPaymentModal', false)">Tutup</flux:button>
+                            <flux:button wire:click="processDirectPayment" wire:target="processDirectPayment" wire:loading.attr="disabled" icon="check" class="!bg-emerald-600 hover:!bg-emerald-700 !text-white !border-emerald-600">
+                                Proses & Catat Jurnal
+                            </flux:button>
+                        </div>
+                    </div>
+                @endif
+
+                <div x-show="tab === 'history'" x-cloak class="space-y-3">
+                    <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+                        @forelse($order->payments()->with('financeAccount')->latest()->get() as $pay)
+                            <div class="flex items-start justify-between gap-3 p-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/50 text-xs">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <strong class="text-sm text-zinc-900 dark:text-white">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase {{ $pay->status === 'verified' ? 'bg-emerald-100 text-emerald-700' : ($pay->status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700') }}">
+                                            {{ $pay->status ?? 'verified' }}
+                                        </span>
+                                        <span class="text-zinc-400">{{ \Carbon\Carbon::parse($pay->payment_date)->format('d M Y') }}</span>
+                                    </div>
+                                    <div class="text-zinc-500 dark:text-zinc-400 mt-1">
+                                        VIA {{ $pay->financeAccount->name ?? 'KAS' }} &bull; {{ $pay->notes ?: 'Tanpa catatan' }}
+                                    </div>
+                                </div>
+                                @if($pay->proof_path)
+                                    <button type="button" @click="$dispatch('open-lightbox', { url: '{{ Storage::url($pay->proof_path) }}' })" class="w-12 h-12 shrink-0 rounded overflow-hidden border border-zinc-200 dark:border-zinc-700">
+                                        <img src="{{ Storage::url($pay->proof_path) }}" class="w-full h-full object-cover" />
+                                    </button>
+                                @endif
+                            </div>
+                        @empty
+                            <div class="text-center text-zinc-500 text-xs py-6 italic">Belum ada pembayaran tercatat untuk PO ini.</div>
+                        @endforelse
+                    </div>
+
+                    <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700 text-xs space-y-1">
+                        <div class="flex justify-between text-zinc-600 dark:text-zinc-400">
+                            <span>Telah Dibayar (Tervalidasi):</span>
+                            <strong class="text-emerald-600 dark:text-emerald-400">Rp {{ number_format($modalPaid, 0, ',', '.') }}</strong>
+                        </div>
+                        <div class="flex justify-between font-bold text-sm">
+                            <span class="text-zinc-800 dark:text-zinc-200">Sisa Hutang:</span>
+                            <span class="{{ $modalRemaining <= 0 ? 'text-emerald-600' : 'text-rose-600 dark:text-rose-400' }}">Rp {{ number_format($modalRemaining, 0, ',', '.') }}</span>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end pt-2">
+                        <flux:button variant="ghost" wire:click="$set('showPaymentModal', false)">Tutup</flux:button>
+                    </div>
                 </div>
             </div>
         @endif

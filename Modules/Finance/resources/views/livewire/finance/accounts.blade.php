@@ -35,9 +35,7 @@ rules([
 
 $accounts = computed(function () {
     return FinanceAccount::with('user')
-        ->when(!auth()->user()->hasRole('Super Admin'), function($q) {
-            $q->where('user_id', auth()->id());
-        })
+        ->accessibleBy()
         ->when(!$this->showEmptyDeposits, function($q) {
             $q->where(function($query) {
                 $query->whereNotIn('type', ['vendor_deposit', 'customer_deposit'])

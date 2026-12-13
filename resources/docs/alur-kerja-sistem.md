@@ -1,91 +1,82 @@
-# 📖 Alur Kerja Sistem (Micro-Steps)
+# 📖 Alur Kerja Sistem (End-to-End)
 
-Sistem ERP ini mengintegrasikan divisi Sales, Gudang, Produksi, Purchasing, dan Finance. Anda bisa mengaturnya menjadi **Mode Solo (Otomatis)** atau **Mode Tim (Verifikasi Ketat)** melalui fitur Toggle Workflow.
+Sistem ERP ini mengintegrasikan 5 area operasional utama: **Penjualan (Sales)**, **Gudang (Inventory)**, **Produksi (Manufacturing/Maklon)**, **Pembelian (Purchasing)**, dan **Keuangan (Finance)**.
 
-Berikut adalah perjalanan dari awal hingga akhir, dipecah menjadi langkah-langkah kecil (micro-steps).
+Anda dapat menyesuaikan tingkat kerumitan alur kerja melalui `/settings/workflow` dengan memilih salah satu dari **3 Mode Usaha**: **Mode Solo (1 Orang)**, **Mode Bertahap (+1 Karyawan)**, atau **Mode Tim Penuh**. Lihat detail lengkapnya pada [Panduan Mode Solo, +1, & Tim](/docs/panduan-mode-solo-gradual-team).
 
 ---
 
 ## 1. 🛒 Fase Penjualan (Sales)
 
-### Step 1: Input Pesanan
-- **Aksi**: Tim Sales membuat pesanan pelanggan (*Sales Order* / SO).
-- **Mode Tim**: Status menjadi `Menunggu Persetujuan`. Butuh klik *Approve* dari Manajemen.
-- **Mode Solo**: Status otomatis `Diproses`. Lanjut ke penyiapan barang.
+### Step 1: Penawaran & Input Sales Order (SO)
+- Tim Sales (atau pemilik di Mode Solo) dapat membuat **Penawaran** (`/sales/quotations`) terlebih dahulu atau langsung membuat **Sales Order** (`/sales/orders/create`).
+- **Jika area `sales` didelegasikan & `require_sales_approval` aktif**: SO berstatus `Menunggu Persetujuan` dan harus di-ACC Kepala Sales/Manager melalui modal approval di `/sales/orders`.
+- **Mode Solo atau approval nonaktif**: SO langsung berstatus `Diproses`.
 
-### Step 2: Penyiapan Barang (Fulfillment)
-- **Aksi**: Sistem mengecek ketersediaan fisik stok di Gudang.
-- **Stok Cukup**: Barang langsung siap untuk dikemas. Lanjut ke [Fase 5: Pengiriman](#5-fase-pengiriman-barang).
-- **Stok Kurang**: Sistem mendeteksi defisit dan otomatis menerbitkan **Tiket Permintaan Gudang (Inventory Request)**. Lanjut ke fase berikutnya.
+### Step 2: Pemenuhan Stok & Deteksi Defisit
+- Saat SO diproses, sistem memeriksa kecukupan stok tersedia (**ATP / Available to Promise**):
+  - **Stok cukup**: Pesanan siap masuk tahap penyiapan/packing dan pengiriman.
+  - **Stok kurang**: Sistem otomatis menerbitkan tiket **Permintaan Barang** di `/inventory/requests` (*Pivot Permintaan Barang*).
 
 ---
 
 ## 2. 📦 Fase Gudang (Pivot Keputusan)
 
-### Step 3: Tinjauan Permintaan Gudang
-- **Aksi**: Kepala Gudang membuka *Kanban Permintaan*.
-- **Analisis**: Gudang melihat posisi stok saat ini (berapa fisik, berapa yang masih antre produksi, dan berapa yang sedang dibeli).
+### Step 3: Tinjauan Permintaan di `/inventory/requests`
+- Di Kanban **Permintaan Barang**, pengelola melihat kebutuhan barang (termasuk pelanggan SO & deadline jika berasal dari penjualan), posisi stok fisik/ATP, status BOM resep, serta filter cepat (`Semua`, `Produk Jadi`, `Bahan Baku`, `Custom`).
 
-### Step 4: Routing (Pengalihan)
-- **Keputusan A (Produksi)**: Jika barang adalah produk jadi, permintaan dialihkan ke pabrik. Lanjut ke [Fase 3: Produksi](#3-fase-produksi).
-- **Keputusan B (Beli)**: Jika barang berupa bahan baku atau barang trading, dialihkan ke tim pembelian. Lanjut ke [Fase 4: Purchasing](#4-fase-pembelian).
+### Step 4: Routing Pengadaan
+- **Dialihkan ke Produksi**: Untuk barang produksi/custom. Sistem memeriksa atau membuat resep **BOM** (standar atau Custom BOM), menghitung kebutuhan bahan baku, lalu menerbitkan **Work Order (`PROD-*`)**. Jika bahan baku kurang, sistem otomatis menerbitkan tiket permintaan pembelian bahan baku.
+- **Dialihkan ke Pembelian**: Untuk bahan baku atau barang beli-jadi, tiket dikirim ke **Antrean Pembelian** (`/purchase/queues`).
 
 ---
 
-## 3. 🏭 Fase Produksi (Pabrik & Maklon)
+## 3. 🏭 Fase Produksi (Internal & Maklon)
 
-### Step 5: Ekstraksi Resep (BOM) & SPK
-- **Aksi**: Sistem membongkar resep/BOM dari produk jadi. Jika bahan baku untuk membuat produk ini ternyata kurang, sistem akan *otomatis membuat tiket pembelian bahan baku*.
-- **Terbit SPK**: Surat Perintah Kerja diterbitkan.
-  - **Mode Tim**: SPK `Pending Approval`.
-  - **Mode Solo**: SPK otomatis disetujui.
+### Step 5: Perencanaan & Penerbitan SPK (`/production/orders`)
+- Produksi dapat dikerjakan secara **Internal** maupun dikirim ke vendor jasa luar (**SPK Maklon / `GUNJAS-*`**) melalui `/production/orders/maklon/create`.
+- **Jika `require_production_approval` aktif** (saat produksi didelegasikan): SPK menunggu persetujuan Kepala Produksi sebelum mulai dikerjakan.
+- **Jika SPK Maklon diterbitkan saat `require_purchase_approval` aktif**: pengajuan SPK Vendor masuk ke antrean `Menunggu ACC` Finance di `/finance/payables`.
 
-### Step 6: Eksekusi Produksi
-- **Aksi**: Pekerja pabrik (atau vendor luar/Maklon) mengerjakan SPK tersebut hingga selesai.
-
-### Step 7: Penerimaan & QC Produksi
-- **Aksi**: Barang jadi diserahkan kembali ke Gudang.
-- **Mode Tim**: Masuk kolom `Receiving`. Orang QC wajib lapor berapa *Qty Lolos* dan *Qty Cacat*.
-- **Mode Solo**: Produksi dianggap langsung masuk 100% mulus (Bypass QC), stok Gudang Utama otomatis bertambah.
+### Step 6: Bahan Baku & Penerimaan Hasil Produksi
+- **Mode Tim / Gudang Terdelegasi**: Bahan baku disiapkan lewat **Pemenuhan Produksi** (`/inventory/fulfillments`). Setelah produksi selesai dan `require_qc_approval` aktif, barang jadi diverifikasi terlebih dahulu melalui **Penerimaan Fisik (QC)** (`/inventory/production-receipts`) sebelum menambah stok gudang jual.
+- **Mode Solo / Non-Delegated**: Bahan non-label otomatis teralokasi dan hasil produksi langsung masuk stok tanpa antrean QC terpisah.
 
 ---
 
 ## 4. 💳 Fase Pembelian (Purchasing)
 
-### Step 8: Antrean Pembelian (PO)
-- **Aksi**: Tim Purchasing melihat daftar bahan/barang yang perlu dibeli, memilih Vendor, dan mencetak *Purchase Order* (PO).
-- **Mode Tim**: PO `Pending Approval` manajemen.
-- **Mode Solo**: PO otomatis *Approved*.
+### Step 7: Antrean & Pembuatan Purchase Order (`/purchase/orders`)
+- Purchasing mengonversi **Daftar Permintaan** (`/purchase/queues`) atau membuat PO baru (`/purchase/orders/create`) lengkap dengan ongkir, diskon global, pajak/PPN, dan item custom jika ada.
+- **Jika `require_purchase_approval` aktif** (saat purchase didelegasikan): PO berstatus `Menunggu ACC Finance` untuk direview di `/finance/payables`.
+- **Mode Solo atau approval nonaktif**: PO langsung berstatus `Diproses Vendor`.
 
-### Step 9: Terima Kiriman Vendor (Good Receipt)
-- **Aksi**: Truk vendor datang membawa barang.
-- **Mode Tim**: Wajib dicek oleh QC penerimaan.
-- **Mode Solo**: Barang otomatis masuk menjadi penambahan stok di Gudang.
+### Step 8: Penerimaan Barang Masuk (Inbound)
+- Saat kiriman vendor tiba, penerimaan dicatat melalui modal **Terima Barang** pada `/purchase/orders`.
+- Jika `require_inventory_approval` aktif dan area gudang didelegasikan, masuk ke **Alokasi Kedatangan / Penerimaan Fisik** terlebih dahulu; jika tidak, stok gudang langsung bertambah otomatis.
 
 ---
 
 ## 5. 🚚 Fase Pengiriman Barang
 
-*Siklus kembali ke pesanan Sales awal karena kini barang sudah tersedia (berkat Produksi atau Pembelian).*
-
-### Step 10: Pengeluaran Stok (Outbound)
-- **Aksi**: Tim logistik/gudang memuat barang ke truk pengiriman.
-- **Mode Tim**: Memerlukan validasi `Draft Pengiriman` dari Kepala Gudang.
-- **Mode Solo**: Admin bebas potong stok langsung.
-- **Hasil**: Barang dikirim ke pelanggan. Status SO menjadi `Terkirim`.
+### Step 9: Packing & Pengiriman ke Pelanggan
+- **Mode Tim / Gudang Terdelegasi**: Tim gudang memproses pengemasan dan pengiriman melalui **Pengiriman Penjualan** (`/inventory/sales-deliveries`). Penginputan kurir dan nomor resi mengikuti saklar `gudang_handles_shipping` (Gudang atau Sales).
+- **Mode Solo**: Persiapan/Scan & pengiriman dapat dieksekusi langsung dari Kokpit Usaha (`/dashboard`) atau modal detail SO (`/sales/orders`).
 
 ---
 
 ## 6. 💰 Fase Keuangan (Finance)
 
-Seluruh pergerakan barang menciptakan implikasi uang:
+### Step 10: Piutang Pelanggan (Receivables)
+- Pembayaran pelanggan (DP, cicilan, maupun pelunasan) dapat diinput melalui modal detail SO atau menu **Piutang / Receivables** (`/finance/receivables`).
+- Sistem selalu memisahkan nominal **Tervalidasi (`verified`)** dan **Pending Verifikasi**.
+- **Mode Solo / `require_finance_approval` nonaktif**: Pembayaran langsung berstatus `verified` dan masuk ke Buku Besar (`/finance/ledger`).
+- **Mode Tim / `require_finance_approval` aktif**: Bukti transfer masuk ke **Validasi Transaksi** (`/finance/inbox`) untuk dicek manual oleh Finance.
 
-### Step 11: Tagihan Pelanggan (Piutang / AR)
-- **Aksi**: Saat pesanan Sales diproses, Finance otomatis mencatat piutang. 
-- **Pembayaran**: Kasir mencatat uang masuk. SO berubah menjadi `Lunas`.
+### Step 11: Hutang Vendor & Jasa Maklon (Payables)
+- Seluruh tagihan PO Pembelian maupun SPK Jasa Maklon (`GUNJAS-*`) terkumpul di **Hutang Pembelian** (`/finance/payables`), dengan modal review yang membedakan rincian **PO Pembelian** vs **SPK Produksi**.
+- Pada **Mode Solo** (atau **Mode +1** bagi Owner/Manager sebelum area Finance didelegasikan), tombol **Bayar** juga tersedia langsung di modal detail PO (`/purchase/orders`) dan tab **Pembayaran & Keuangan** di modal SPK Maklon (`/production/orders`). Pada **Mode Tim**, pembayaran dipusatkan sepenuhnya di `/finance/payables`.
 
-### Step 12: Tagihan Vendor (Hutang / AP)
-- **Aksi**: Saat barang Vendor / Jasa Maklon selesai, Finance otomatis mencatat Hutang (tagihan).
-- **Pembayaran**: Finance mentransfer vendor, mencatat pengeluaran di sistem.
+---
 
-> **Ringkasan**: Seluruh tahapan ERP dari pesanan hingga perputaran uang di aplikasi ini saling mengunci. Namun, dengan *Settings Workflow*, bisnis kecil bisa mempercepat proses tanpa klik berlebihan, sementara bisnis besar tetap terproteksi oleh lapisan validasi QC & Manajemen.
+> **Ringkasan**: Seluruh alur di atas menggunakan satu basis data terintegrasi. Mode Solo menyederhanakan layar dan persetujuan untuk 1 orang, Mode +1 mengaktifkan handoff bertahap per divisi, dan Mode Tim menjaga kontrol berlapis antar-departemen.

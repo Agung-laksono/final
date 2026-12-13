@@ -8,15 +8,27 @@ layout('layouts.app');
 title('Kanban Produksi');
 
 state([
-    'columns' => [
-        'material_fulfillment' => ['title' => 'Pemenuhan Bahan', 'color' => 'orange'],
-        'waiting_vendor' => ['title' => 'Antrean Vendor', 'color' => 'cyan'],
-        'pending_approval' => ['title' => 'Menunggu Finance', 'color' => 'amber'],
-        'in_production' => ['title' => 'Diproses Vendor', 'color' => 'blue'],
-        'receiving' => ['title' => 'Penerimaan Gudang', 'color' => 'purple'],
-        'completed' => ['title' => 'Selesai', 'color' => 'emerald'],
-        'archived' => ['title' => 'Arsip', 'color' => 'zinc'],
-    ],
+    'columns' => function () {
+        $cols = [];
+        if (is_area_delegated('warehouse') || is_area_delegated('production')) {
+            $cols['material_fulfillment'] = ['title' => 'Pemenuhan Bahan', 'color' => 'orange'];
+        } else {
+            $cols['material_fulfillment'] = ['title' => 'Bahan / Siap Proses', 'color' => 'orange'];
+        }
+        $cols['waiting_vendor'] = ['title' => 'Antrean Vendor', 'color' => 'cyan'];
+        if (requires_production_approval() || requires_finance_approval()) {
+            $cols['pending_approval'] = ['title' => 'Menunggu Finance', 'color' => 'amber'];
+        }
+        $cols['in_production'] = ['title' => 'Diproses Vendor', 'color' => 'blue'];
+        if (requires_qc_approval() || is_area_delegated('warehouse')) {
+            $cols['receiving'] = ['title' => 'Penerimaan Gudang', 'color' => 'purple'];
+        }
+        $cols['completed'] = ['title' => 'Selesai', 'color' => 'emerald'];
+        if (!is_solo_mode()) {
+            $cols['archived'] = ['title' => 'Arsip', 'color' => 'zinc'];
+        }
+        return $cols;
+    },
     'search' => '',
     'selectedOrders' => [],
     'viewModeMaklon' => 'grouped', // 'grouped' or 'list'

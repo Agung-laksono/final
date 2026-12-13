@@ -52,7 +52,7 @@ on(['recipe-saved' => function () {
 
 <div class="space-y-6">
     <x-table.header searchModel="search" searchPlaceholder="Cari Resep...">
-        <flux:button variant="primary" icon="plus" wire:click="$dispatch('open-recipe-modal')" class="shrink-0"> Buat R </flux:button>
+        <flux:button variant="primary" icon="plus" wire:click="$dispatch('open-recipe-modal')" class="shrink-0"> Buat Resep </flux:button>
     </x-table.header>
 
     <x-table.wrapper>
@@ -123,6 +123,9 @@ on(['recipe-saved' => function () {
         </flux:table>
     </x-table.wrapper>
 
-    <livewire:recipe.form-modal />
-    <livewire:global.item-gallery-modal context="inventory" />
+    <div x-data="{ items: [] }" @update-request-items.window="items = $event.detail.items">
+        <livewire:recipe.form-modal />
+        <livewire:global.item-gallery-modal context="production_material" />
+        <livewire:global.item-form-modal wire:key="recipe-item-form-modal" />
+    </div>
 </div>

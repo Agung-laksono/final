@@ -38,15 +38,16 @@ on(['open-type-modal' => function ($id = null) {
 
 $save = function () {
     $this->validate();
+    $cleanName = trim((string) $this->name);
     if ($this->type_id) {
         $savedType = Type::findOrFail($this->type_id);
         $savedType->update([
-            'name' => $this->name,
+            'name' => $cleanName,
             'description' => $this->description,
         ]);
     } else {
         $savedType = Type::create([
-            'name' => $this->name,
+            'name' => $cleanName,
             'description' => $this->description,
         ]);
     }
@@ -56,9 +57,25 @@ $save = function () {
 };
 
 $delete = function (Type $type) {
+    $usedCount = \Modules\Inventory\Models\Item::where('type_id', $type->id)->count();
+    if ($usedCount > 0) {
+        $fallbackType = Type::where('id', '!=', $type->id)
+            ->where('name', 'like', '%bahan baku utama%')
+            ->first();
+
+        if ($fallbackType) {
+            \Modules\Inventory\Models\Item::where('type_id', $type->id)->update(['type_id' => $fallbackType->id]);
+        } else {
+            Flux::toast("Tipe ini masih dipakai oleh {$usedCount} barang.", variant: 'warning');
+
+            return;
+        }
+    }
+
     $type->delete();
     $this->types = Type::latest()->get();
     $this->dispatch('type-updated');
+    Flux::toast('Tipe berhasil dihapus dan barang terkait dialihkan.', variant: 'success');
 };
 ?>
 

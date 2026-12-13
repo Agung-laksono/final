@@ -292,25 +292,10 @@ $save = function () {
                 ]);
             }
 
-            // B. Update stock in From Warehouse (decrease)
+            // B. Update stock & record StockMovements via StockMovementObserver (hindari double-mutation pada item_warehouse)
             $fromCurrentStock = $fromWarehouse->items()->where('item_id', $tItem['item_id'])->first()->pivot->stock ?? 0;
-            $fromWarehouse->items()->syncWithoutDetaching([
-                $tItem['item_id'] => ['stock' => $fromCurrentStock - $tItem['quantity']]
-            ]);
-
-            // C. Update stock in To Warehouse (increase)
             $toCurrentStock = $toWarehouse->items()->where('item_id', $tItem['item_id'])->first()->pivot->stock ?? 0;
-            if ($toWarehouse->items()->where('item_id', $tItem['item_id'])->exists()) {
-                $toWarehouse->items()->updateExistingPivot($tItem['item_id'], [
-                    'stock' => $toCurrentStock + $tItem['quantity']
-                ]);
-            } else {
-                $toWarehouse->items()->attach($tItem['item_id'], [
-                    'stock' => $tItem['quantity']
-                ]);
-            }
 
-            // D. Record StockMovements
             // OUT Movement
             StockMovement::create([
                 'item_id' => $tItem['item_id'],

@@ -34,15 +34,11 @@ on(['open-category-modal' => function () {
 
 // Summary metrics
 $totalBalance = computed(function () {
-    return FinanceAccount::when(!auth()->user()->hasRole('Super Admin'), function($q) {
-        $q->where('user_id', auth()->id());
-    })->sum('current_balance');
+    return FinanceAccount::accessibleBy()->sum('current_balance');
 });
 
 $activeAccountsCount = computed(function () {
-    return FinanceAccount::when(!auth()->user()->hasRole('Super Admin'), function($q) {
-        $q->where('user_id', auth()->id());
-    })->where('is_active', true)->count();
+    return FinanceAccount::accessibleBy()->where('is_active', true)->count();
 });
 
 // Total Piutang Penjualan (Accounts Receivable - AR)
@@ -156,9 +152,7 @@ rules([
 ]);
 
 $accounts = computed(function () {
-    return FinanceAccount::when(!auth()->user()->hasRole('Super Admin'), function($q) {
-        $q->where('user_id', auth()->id());
-    })->orderBy('name')->get();
+    return FinanceAccount::accessibleBy()->orderBy('name')->get();
 });
 
 $transactions = computed(function () {

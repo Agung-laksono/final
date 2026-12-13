@@ -171,6 +171,21 @@ $clearVendor = function () {
     $this->vendor_id = '';
 };
 
+on([
+    'vendor-saved' => function ($vendorId = null) {
+        if ($vendorId) {
+            $v = Vendor::find($vendorId);
+            if ($v) {
+                $this->vendor_id = $v->id;
+                $this->selected_vendor = $v->toArray();
+                $this->vendor_search_query = '';
+                $this->show_vendor_suggestions = false;
+                $this->dispatch('vendor-selected', vendor: $v->toArray());
+            }
+        }
+    },
+]);
+
 $searchResults = computed(function () {
     if (strlen($this->search_query) < 2) return [];
     return Item::with(['type', 'unit'])
@@ -397,7 +412,7 @@ $saveCart = function ($cartData, $isDraft = false) {
 };
 ?>
 
-<div class="xl:max-w-7xl xl:mx-auto" x-data="cartSystem({ vendor: @entangle('selected_vendor') })" 
+<div class="xl:max-w-7xl xl:mx-auto" x-data="purchaseCartSystem({ vendor: @entangle('selected_vendor') })" 
      @clear-cart.window="items = []; calculateTax(); window.dispatchEvent(new CustomEvent('cart-cleared'));"
      @item-selected.window="addItem($event.detail.item)" 
      @vendor-selected.window="vendor = $event.detail.vendor; $wire.vendor_id = vendor.id"
@@ -528,7 +543,7 @@ $saveCart = function ($cartData, $isDraft = false) {
                     {{-- Tombol Galeri Barang --}}
                     <div class="shrink-0 overflow-hidden transition-all duration-300 origin-right"
                          :class="focused ? 'max-w-0 opacity-0 !gap-0 sm:max-w-[300px] sm:opacity-100' : 'max-w-[300px] opacity-100'">
-                        <flux:button variant="primary" class="shrink-0 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600 !text-white" x-data="{ loading: false }" x-on:click="loading = true; Livewire.dispatch('open-gallery', { context: 'purchase' }); setTimeout(() => { $flux.modal('gallery-modal').show(); loading = false; }, 300)" x-bind:disabled="loading">
+                        <flux:button variant="primary" class="shrink-0 !bg-blue-600 hover:!bg-blue-700 !border-blue-600 !text-white" x-data="{ loading: false }" x-on:click="loading = true; Livewire.dispatch('open-gallery', { context: 'purchase' }); setTimeout(() => { $flux.modal('gallery-modal').show(); loading = false; }, 300)" x-bind:disabled="loading">
                             <div class="flex items-center gap-2">
                                 <flux:icon.squares-2x2 class="w-4 h-4" x-show="!loading" />
                                 <svg x-show="loading" class="animate-spin w-4 h-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -552,7 +567,7 @@ $saveCart = function ($cartData, $isDraft = false) {
                 {{-- Daftar Barang Terpilih (Modern List) --}}
                 <div class="flex-1 space-y-4">
                     <template x-for="(item, index) in items" :key="item._cart_id || (item.item_id + '_' + index)">
-                        <div class="relative flex flex-col sm:flex-row bg-emerald-50/30 dark:bg-emerald-900/10 border border-emerald-100 dark:border-emerald-800/30 rounded-2xl shadow-sm transition-colors">
+                        <div class="relative flex flex-col sm:flex-row bg-blue-50/30 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800/30 rounded-2xl shadow-sm transition-colors">
                             {{-- Delete Button (Top Left over Image) --}}
                             <div class="absolute top-2 left-2 sm:-top-3 sm:-left-3 z-10" x-show="!item.min_qty" x-cloak>
                                 <flux:button variant="primary" size="sm" icon="trash" @click="removeItem(index)" class="!rounded-full shadow-md hover:!bg-red-500 hover:!border-red-500 hover:scale-110 transition-all duration-200" />
@@ -869,15 +884,15 @@ $saveCart = function ($cartData, $isDraft = false) {
                         </div>
                     </template>
                     
-                    <div x-show="items.length === 0" x-cloak class="py-24 text-center flex flex-col items-center justify-center border-2 border-dashed border-emerald-200 dark:border-emerald-800 rounded-3xl bg-emerald-50/50 dark:bg-emerald-900/10">
-                        <div class="w-24 h-24 bg-emerald-100 dark:bg-emerald-800/50 rounded-full flex items-center justify-center mb-6 shadow-sm">
-                            <flux:icon.building-storefront class="w-12 h-12 text-emerald-600 dark:text-emerald-400" />
+                    <div x-show="items.length === 0" x-cloak class="py-24 text-center flex flex-col items-center justify-center border-2 border-dashed border-blue-200 dark:border-blue-800 rounded-3xl bg-blue-50/50 dark:bg-blue-900/10">
+                        <div class="w-24 h-24 bg-blue-100 dark:bg-blue-800/50 rounded-full flex items-center justify-center mb-6 shadow-sm">
+                            <flux:icon.building-storefront class="w-12 h-12 text-blue-600 dark:text-blue-400" />
                         </div>
-                        <h3 class="text-2xl font-bold text-emerald-900 dark:text-emerald-100">Buat Pesanan Pembelian</h3>
-                        <p class="text-emerald-600 dark:text-emerald-400 mt-2 max-w-md">Daftar belanja ke vendor masih kosong. Cari barang untuk ditambahkan ke daftar pesanan.</p>
+                        <h3 class="text-2xl font-bold text-blue-900 dark:text-blue-100">Buat Pesanan Pembelian</h3>
+                        <p class="text-blue-600 dark:text-blue-400 mt-2 max-w-md">Daftar belanja ke vendor masih kosong. Cari barang untuk ditambahkan ke daftar pesanan.</p>
                         
                         <div class="mt-8 flex gap-4">
-                            <flux:button class="!bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600 !text-white" icon="squares-2x2" x-data="{ loading: false }" x-on:click="loading = true; Livewire.dispatch('open-gallery', { context: 'purchase' }); setTimeout(() => { $flux.modal('gallery-modal').show(); loading = false; }, 300)">Buka Galeri</flux:button>
+                            <flux:button class="!bg-blue-600 hover:!bg-blue-700 !border-blue-600 !text-white" icon="squares-2x2" x-data="{ loading: false }" x-on:click="loading = true; Livewire.dispatch('open-gallery', { context: 'purchase' }); setTimeout(() => { $flux.modal('gallery-modal').show(); loading = false; }, 300)">Buka Galeri</flux:button>
                             <flux:button @click="setTimeout(() => Array.from(document.querySelectorAll('input')).find(i => i.placeholder && i.placeholder.includes('Ketik')).focus(), 100)" variant="subtle" icon="magnifying-glass">Cari Barang</flux:button>
                         </div>
                     </div>
@@ -891,14 +906,14 @@ $saveCart = function ($cartData, $isDraft = false) {
             {{-- Step 0: Keranjang Terisi --}}
             <div x-show="step === 0" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4" x-transition:enter-end="opacity-100 translate-y-0">
                 <div class="bg-white dark:bg-zinc-900 p-6 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm flex flex-col items-center justify-center text-center space-y-4">
-                    <flux:button variant="primary" class="w-full mt-2 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600" @click="step = 1">
+                    <flux:button variant="primary" class="w-full mt-2 !bg-blue-600 hover:!bg-blue-700 !border-blue-600" @click="step = 1">
                         Lanjut ke Data Vendor <flux:icon.arrow-right class="w-4 h-4 ml-2" />
                     </flux:button>
                 </div>
             </div>
 
             {{-- Informasi Vendor & Catatan (Step 1) --}}
-            <div x-show="step >= 1" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-emerald-50/50 dark:bg-emerald-900/10 p-6 rounded-xl border border-emerald-100 dark:border-emerald-800/30 shadow-sm space-y-6">
+            <div x-show="step >= 1" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-blue-50/50 dark:bg-blue-900/10 p-6 rounded-xl border border-blue-100 dark:border-blue-800/30 shadow-sm space-y-6">
 
                 {{-- Pilih Vendor --}}
                 <div>
@@ -978,8 +993,18 @@ $saveCart = function ($cartData, $isDraft = false) {
                                 </div>
                             </div>
                             
+                            {{-- Tombol Tambah Vendor Cepat (Inline) --}}
+                            @can('purchase.vendor.create')
+                            <flux:button type="button" variant="outline" class="shrink-0" @click="$dispatch('open-vendor-modal')" title="Tambah Vendor Baru">
+                                <div class="flex items-center gap-1.5">
+                                    <flux:icon.plus class="w-4 h-4" />
+                                    <span class="hidden xl:block">Baru</span>
+                                </div>
+                            </flux:button>
+                            @endcan
+
                             {{-- Tombol Galeri Vendor --}}
-                            <flux:button variant="primary" class="shrink-0 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600" x-data="{ loading: false }" x-on:click="loading = true; setTimeout(() => { $flux.modal('vendor-gallery-modal').show(); loading = false; }, 300)" x-bind:disabled="loading">
+                            <flux:button variant="primary" class="shrink-0 !bg-blue-600 hover:!bg-blue-700 !border-blue-600" x-data="{ loading: false }" x-on:click="loading = true; setTimeout(() => { $flux.modal('vendor-gallery-modal').show(); loading = false; }, 300)" x-bind:disabled="loading">
                                 <div class="flex items-center gap-2">
                                     <flux:icon.users class="w-4 h-4" x-show="!loading" />
                                     <svg x-show="loading" class="animate-spin w-4 h-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -1019,14 +1044,14 @@ $saveCart = function ($cartData, $isDraft = false) {
                 {{-- Tombol Lanjut (Hanya muncul jika di Step 1) --}}
                 <div x-show="step === 1" x-transition>
                     <flux:separator class="my-4" />
-                    <flux:button variant="primary" class="w-full !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600" @click="step = 2">
+                    <flux:button variant="primary" class="w-full !bg-blue-600 hover:!bg-blue-700 !border-blue-600" @click="step = 2">
                         Lanjut ke Tanggal Order <flux:icon.arrow-right class="w-4 h-4 ml-2" />
                     </flux:button>
                 </div>
             </div>
 
             {{-- Informasi Dokumen (Step 2) --}}
-            <div x-show="step >= 2" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-emerald-50/50 dark:bg-emerald-900/10 p-6 rounded-xl border border-emerald-100 dark:border-emerald-800/30 shadow-sm space-y-6">
+            <div x-show="step >= 2" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-blue-50/50 dark:bg-blue-900/10 p-6 rounded-xl border border-blue-100 dark:border-blue-800/30 shadow-sm space-y-6">
                 
                 {{-- Tanggal Order --}}
                 <div>
@@ -1101,14 +1126,14 @@ $saveCart = function ($cartData, $isDraft = false) {
                 {{-- Tombol Lanjut (Hanya muncul jika di Step 2) --}}
                 <div x-show="step === 2" x-transition>
                     <flux:separator class="my-4" />
-                    <flux:button variant="primary" class="w-full !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600" @click="step = 3">
+                    <flux:button variant="primary" class="w-full !bg-blue-600 hover:!bg-blue-700 !border-blue-600" @click="step = 3">
                         Lanjut ke Ringkasan Biaya <flux:icon.arrow-right class="w-4 h-4 ml-2" />
                     </flux:button>
                 </div>
             </div>
 
             {{-- Ringkasan Biaya (Step 3) --}}
-            <div x-show="step >= 3" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-emerald-50/50 dark:bg-emerald-900/10 p-6 rounded-xl border border-emerald-100 dark:border-emerald-800/30 shadow-sm">
+            <div x-show="step >= 3" x-cloak x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 -translate-y-4" x-transition:enter-end="opacity-100 translate-y-0" class="bg-blue-50/50 dark:bg-blue-900/10 p-6 rounded-xl border border-blue-100 dark:border-blue-800/30 shadow-sm">
                 <flux:heading size="lg" class="mb-4">Ringkasan Biaya</flux:heading>
                 
                 <div class="space-y-4">
@@ -1235,7 +1260,7 @@ $saveCart = function ($cartData, $isDraft = false) {
                         <flux:button variant="subtle" class="w-1/4" @click="submitCart(true)" x-bind:disabled="isSubmitting || items.length === 0">
                             Simpan Draft
                         </flux:button>
-                        <flux:button variant="primary" class="w-2/4 !bg-emerald-600 hover:!bg-emerald-700 !border-emerald-600" @click="submitCart(false)" x-bind:disabled="isSubmitting || grand_total <= 0 || !vendor || items.length === 0">
+                        <flux:button variant="primary" class="w-2/4 !bg-blue-600 hover:!bg-blue-700 !border-blue-600" @click="submitCart(false)" x-bind:disabled="isSubmitting || grand_total <= 0 || !vendor || items.length === 0">
                             <span x-show="!isSubmitting" class="flex items-center gap-2"><flux:icon.check class="w-4 h-4" /> Ajukan PO</span>
                             <span x-show="isSubmitting" class="flex items-center gap-2">
                                 <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
@@ -1273,8 +1298,8 @@ $saveCart = function ($cartData, $isDraft = false) {
     </flux:modal>
 
     <script>
-    const initPurchaseCart = () => {
-        Alpine.data('cartSystem', (config) => ({
+    window.initPurchaseCart = () => {
+        Alpine.data('purchaseCartSystem', (config) => ({
             step: 0,
             vendor: config.vendor,
             items: @json($items),
@@ -1463,13 +1488,11 @@ $saveCart = function ($cartData, $isDraft = false) {
         }));
     };
 
-    if (!window.hasRegisteredPurchaseCart) {
-        window.hasRegisteredPurchaseCart = true;
-        if (window.Alpine) {
-            initPurchaseCart();
-        } else {
-            document.addEventListener('alpine:init', initPurchaseCart);
-        }
+    if (window.Alpine) {
+        window.initPurchaseCart();
+    } else if (!window.hasRegisteredPurchaseCartListener) {
+        window.hasRegisteredPurchaseCartListener = true;
+        document.addEventListener('alpine:init', () => window.initPurchaseCart());
     }
     
     if (!window.hasSetupPurchaseListeners) {
@@ -1479,7 +1502,7 @@ $saveCart = function ($cartData, $isDraft = false) {
             Livewire.on('customizer-saved', (data) => {
                 let detail = data[0];
                 let index = detail.index;
-                let cartElement = document.querySelector('[x-data^="cartSystem"]');
+                let cartElement = document.querySelector('[x-data^="purchaseCartSystem"]');
                 if (cartElement) {
                     let cart = Alpine.$data(cartElement);
                     if (cart && cart.items[index]) {
@@ -1492,7 +1515,7 @@ $saveCart = function ($cartData, $isDraft = false) {
             
             Livewire.on('add-variant-to-cart', (data) => {
                 let detail = data[0];
-                let cartElement = document.querySelector('[x-data^="cartSystem"]');
+                let cartElement = document.querySelector('[x-data^="purchaseCartSystem"]');
                 if (cartElement) {
                     let cart = Alpine.$data(cartElement);
                     if (cart) {
@@ -1504,15 +1527,6 @@ $saveCart = function ($cartData, $isDraft = false) {
                 }
             });
         };
-
-        if (!window.hasRegisteredPurchaseCart) {
-            window.hasRegisteredPurchaseCart = true;
-            if (window.Alpine) {
-                initPurchaseCart();
-            } else {
-                document.addEventListener('alpine:init', initPurchaseCart);
-            }
-        }
 
         if (window.Livewire) {
             setupPurchaseListeners();

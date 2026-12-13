@@ -15,7 +15,7 @@
                 'PRODUKSI'    => 'production.dashboard.view',
                 'PENJUALAN'   => 'sales.dashboard.view',
                 'KOMUNIKASI'  => null,
-                'KEUANGAN'    => null,
+                'KEUANGAN'    => 'finance.dashboard.view',
             ];
             $badgeItems = [
                 'inventory.transfers'    => 'inventory_transfer',
@@ -69,7 +69,7 @@
                 'KEUANGAN' => [
                     'label' => 'Keuangan',
                     'icon' => 'banknotes',
-                    'permission' => null,
+                    'permission' => 'finance.dashboard.view',
                     'badge' => 'module_finance',
                     'fallback' => 'finance.dashboard',
                 ],
@@ -167,6 +167,7 @@
                     ['label' => 'Tampilan', 'route' => 'appearance.edit', 'icon' => 'swatch', 'perm' => null],
                     ['label' => 'Keamanan', 'route' => 'security.edit', 'icon' => 'shield-check', 'perm' => null],
                     ['label' => 'Pengguna', 'route' => 'settings.users', 'icon' => 'users', 'perm' => 'users.view'],
+                    ['label' => 'Mode & Workflow', 'route' => 'settings.workflow', 'icon' => 'adjustments-horizontal', 'role' => 'Super Admin'],
                     ['label' => 'Integrasi', 'route' => 'settings.integrations', 'icon' => 'cpu-chip', 'role' => 'Super Admin'],
                     ['label' => 'Navigasi', 'route' => 'settings.navigation', 'icon' => 'bars-3', 'role' => 'Super Admin'],
                     ['label' => 'PWA', 'route' => 'settings.pwa', 'icon' => 'device-phone-mobile', 'role' => 'Super Admin'],
@@ -193,7 +194,9 @@
             } elseif (isset($navGroups[$activeSection])) {
                 foreach ($navGroups[$activeSection] as $item) {
                     if (\Illuminate\Support\Facades\Route::has($item->route_name)) {
-                        if (!$item->permission || auth()->user()?->can($item->permission)) {
+                        $hasPerm = !$item->permission || auth()->user()?->can($item->permission);
+                        $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($item->route_name);
+                        if ($hasPerm && $visibleInMode) {
                             $headerSubmenus[] = [
                                 'label' => $item->label,
                                 'url' => route($item->route_name),
@@ -244,6 +247,9 @@
 
                 {{-- Modul Utama ERP --}}
                 @foreach($mainModules as $modKey => $mod)
+                    @if($modKey === 'PRODUKSI' && !is_production_enabled())
+                        @continue
+                    @endif
                     @if(!$mod['permission'] || auth()->user()?->can($mod['permission']))
                     <flux:sidebar.item
                         :href="$mod['url']"

@@ -1,6 +1,6 @@
 # 💰 Arus Kas & Keuangan (Finance Flow)
 
-Dokumen ini merangkum seluruh pergerakan uang yang ada di dalam sistem. Ini adalah "Jantung" perusahaan di mana modul Penjualan (Sales) dan modul Pembelian (Purchase) pada akhirnya akan bermuara.
+Dokumen ini merangkum pergerakan uang di dalam sistem — mulai dari piutang penjualan (`Sales`), pengajuan & hutang pembelian/jasa maklon (`Purchase` & `Production`), hingga pencatatan Buku Besar (`General Ledger`).
 
 ## Diagram Arus Uang
 
@@ -11,30 +11,29 @@ graph TD
     classDef purchase fill:#059669,stroke:#047857,stroke-width:2px,color:#fff
     classDef database fill:#1e293b,stroke:#0f172a,stroke-width:2px,color:#fff
 
-    subgraph Pemicu_Luar [Pemicu Eksternal]
-        S1["Pelanggan Membayar Pesanan<br>(Sales/Piutang)"]:::sales
-        P1["Vendor Menagih Pembelian<br>(Purchase/Hutang)"]:::purchase
+    subgraph Pemicu [Sumber Transaksi]
+        S1["Pembayaran Pelanggan (Sales / Piutang)"]:::sales
+        P1["Pengajuan & Tagihan PO Pembelian / SPK Maklon"]:::purchase
     end
 
     subgraph Modul_Finance [Sistem Finance]
-        F1["Inbox Keuangan<br>(Validasi Uang Masuk)"]:::finance
-        F2["Account Payables<br>(Bayar Tagihan Vendor)"]:::finance
-        F3["Modul Transaksi<br>(Catat Kas & Bank)"]:::finance
-        F4["General Ledger<br>(Buku Besar & Jurnal)"]:::finance
+        F1["Validasi Transaksi / Inbox Keuangan<br>(Mode Tim / Finance Delegated)"]:::finance
+        F2["Hutang Pembelian / Payables<br>(Review Pengajuan & Bayar Vendor)"]:::finance
+        F3["Piutang / Receivables & Mutasi Kas"]:::finance
+        F4["Buku Besar & Jurnal (Ledger)"]:::finance
     end
 
-    DB[("Database Laporan Keuangan")]:::database
+    DB[("Saldo Akun Kas/Bank & Laporan")]:::database
 
-    %% Arus Uang Masuk
-    S1 -->|Klaim Transfer| F1
-    F1 -->|Disetujui| F3
-    
-    %% Arus Uang Keluar
-    P1 -->|Kirim Invoice| F2
-    F2 -->|Pencairan Uang| F3
-    
-    %% Arus Akuntansi
-    F3 -->|Penjurnalan Otomatis| F4
+    S1 -- "Mode Tim (Validasi ON)" --> F1
+    F1 -- "Disetujui" --> F4
+    S1 -- "Mode Solo / Auto-Verified" --> F4
+
+    P1 --> F2
+    F2 -- "Bayar Vendor" --> F4
+    P1 -. "Bayar Langsung (Khusus Mode Solo / +1 Owner)" .-> F4
+
+    F3 --> F4
     F4 --> DB
 ```
 
@@ -42,16 +41,19 @@ graph TD
 
 ## Penjelasan Fase
 
-### Uang Masuk (Account Receivables / Piutang)
-1. Setiap kali pelanggan mengklaim telah membayar pesanan dari Tim Sales, notifikasi tersebut akan masuk ke menu **Finance Inbox** di sistem Anda.
-2. Tim Keuangan (*Finance*) wajib membuka *Internet Banking* untuk memvalidasi apakah uangnya benar-benar sudah masuk.
-3. Jika divalidasi (ACC) dari *Inbox*, uang tersebut akan otomatis dicatat sebagai Kas Masuk di menu **Transaksi**, dan pesanan Sales otomatis berubah menjadi Lunas.
+### 1. Uang Masuk (Piutang / *Account Receivables*)
+- Pembayaran pelanggan (DP, cicilan, maupun lunas) dapat dicatat dari modal detail/pembayaran **Sales Order** (`/sales/orders`) atau melalui menu **Piutang** (`/finance/receivables`).
+- Sistem selalu memisahkan ringkasan pembayaran menjadi **Tervalidasi (`verified`)**, **Pending Verifikasi (`pending`)**, dan **Ditolak (`rejected`)** sehingga nominal yang belum dicek tidak langsung dianggap lunas.
+- **Mode Tim (`delegated_finance = true` & `require_finance_approval = ON`)**: Pembayaran berstatus `pending` dan masuk ke **Validasi Transaksi** (`/finance/inbox`). Setelah Finance menekan validasi, saldo rekening tujuan bertambah, transaksi masuk Buku Besar, dan status pembayaran SO berubah menjadi `DP / Sebagian` atau `Lunas` (jika total tervalidasi >= tagihan).
+- **Mode Solo (atau `require_finance_approval = OFF`)**: Pembayaran langsung berstatus `verified` dan otomatis tercatat ke akun kas & Buku Besar tanpa antrean Inbox.
 
-### Uang Keluar (Account Payables / Hutang)
-4. Ketika Tim *Purchasing* berbelanja dari Vendor, vendor akan mengirimkan tagihan. 
-5. Tagihan ini muncul di menu **Payables (Hutang)**. Tim Finance bertugas mencocokkan tagihan ini dengan Bukti Penerimaan Barang dari Gudang (lihat *Alur Penerimaan Barang*).
-6. Jika *clear*, Finance melakukan transfer uang, mencatat pelunasannya di *Payables*, yang otomatis memotong Kas/Bank perusahaan di menu **Transaksi**.
+### 2. Pengajuan & Hutang Usaha (*Account Payables* — `/finance/payables`)
+- **Review Pengajuan (`Menunggu ACC`)**: Jika `require_purchase_approval = ON`, PO Pembelian maupun SPK Jasa/Maklon (`GUNJAS-*`) masuk ke kolom `Menunggu ACC` di `/finance/payables`. Modal review menampilkan tampilan terpisah antara:
+  - **PO Pembelian**: daftar barang, harga beli, ongkos kirim, diskon global, pajak/PPN, dan tenggat vendor (`Setujui PO` / `Tolak PO`).
+  - **SPK Produksi / Maklon**: pekerjaan vendor, daftar Work Order (`PROD-*`) & fase produksi terkait, serta total biaya jasa (`Setujui SPK` / `Tolak SPK`).
+- **Pembayaran Tagihan Vendor**:
+  - **Mode Tim**: Seluruh pembayaran tagihan PO & SPK Maklon dilakukan Finance melalui `/finance/payables` (mengecek kecukupan saldo akun sumber dana, mencatat `PurchasePayment` berstatus `verified`, dan otomatis memotong saldo akun + mencatat pengeluaran ke Buku Besar).
+  - **Mode Solo & `+1` (jika area Finance belum didelegasikan)**: Owner/Manager juga dapat langsung mengklik tombol **Bayar** di modal detail PO (`/purchase/orders`) atau tab **Pembayaran & Keuangan** di modal SPK Maklon (`/production/orders`).
 
-### Akuntansi Inti (Core Accounting)
-7. Setiap pergerakan uang yang terjadi di menu *Transaksi* (baik itu uang masuk, uang keluar, maupun transfer antar bank internal) akan langsung dijurnal dan diteruskan ke **General Ledger (Buku Besar)** oleh sistem.
-8. Hal ini memastikan bahwa pemilik perusahaan / Manajemen dapat melihat neraca keuangan, profit/loss, dan laporan arus kas (*Cash Flow*) secara seketika (*real-time*).
+### 3. Mutasi Internal & Buku Besar (`/finance/ledger` & `/finance/transfers`)
+- Seluruh pemasukan, pengeluaran, serta **Mutasi Internal** antar rekening kas/bank (saat area Finance didelegasikan) langsung memperbarui saldo rekening pada **Akun Keuangan** (`/finance/accounts`) dan terekam pada **Buku Besar** (`/finance/ledger`) beserta kategorinya (`/finance/categories`).

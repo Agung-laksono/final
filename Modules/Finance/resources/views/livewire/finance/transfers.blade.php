@@ -38,8 +38,10 @@ $incomingTransfers = computed(function () {
     return FinanceTransfer::with(['fromAccount', 'toAccount', 'creator'])
         ->where('status', 'pending')
         ->whereHas('toAccount', function($q) {
-            if (!auth()->user()->hasRole('Super Admin')) {
-                $q->where('user_id', auth()->id());
+            if (!auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Finance'])) {
+                $q->where(function ($sq) {
+                    $sq->whereNull('user_id')->orWhere('user_id', auth()->id());
+                });
             }
         })
         ->orderBy('created_at', 'desc')
@@ -51,8 +53,10 @@ $outgoingTransfers = computed(function () {
     return FinanceTransfer::with(['fromAccount', 'toAccount', 'confirmator'])
         ->where('status', 'pending')
         ->whereHas('fromAccount', function($q) {
-            if (!auth()->user()->hasRole('Super Admin')) {
-                $q->where('user_id', auth()->id());
+            if (!auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Finance'])) {
+                $q->where(function ($sq) {
+                    $sq->whereNull('user_id')->orWhere('user_id', auth()->id());
+                });
             }
         })
         ->orderBy('created_at', 'desc')
@@ -63,9 +67,9 @@ $recentTransfers = computed(function () {
     return FinanceTransfer::with(['fromAccount', 'toAccount', 'creator', 'confirmator'])
         ->where('status', '!=', 'pending')
         ->where(function($q) {
-            if (!auth()->user()->hasRole('Super Admin')) {
-                $q->whereHas('fromAccount', fn($sq) => $sq->where('user_id', auth()->id()))
-                  ->orWhereHas('toAccount', fn($sq) => $sq->where('user_id', auth()->id()));
+            if (!auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Finance'])) {
+                $q->whereHas('fromAccount', fn($sq) => $sq->whereNull('user_id')->orWhere('user_id', auth()->id()))
+                  ->orWhereHas('toAccount', fn($sq) => $sq->whereNull('user_id')->orWhere('user_id', auth()->id()));
             }
         })
         ->orderBy('updated_at', 'desc')
@@ -77,7 +81,7 @@ $submitTransfer = function () {
     $this->validate();
 
     $fromAccount = FinanceAccount::findOrFail($this->from_account_id);
-    if (!auth()->user()->hasRole('Super Admin') && $fromAccount->user_id !== auth()->id()) {
+    if (!$fromAccount->canBeManagedForTransferBy()) {
         \Flux::toast('Anda tidak berhak menggunakan akun sumber ini.', variant: 'danger');
         return;
     }
@@ -111,7 +115,7 @@ $confirmTransfer = function ($transferId) {
         $transfer = FinanceTransfer::findOrFail($transferId);
 
         // Verifikasi kepemilikan akun penerima
-        if (!auth()->user()->hasRole('Super Admin') && $transfer->toAccount->user_id !== auth()->id()) {
+        if (!$transfer->toAccount->canBeManagedForTransferBy()) {
             \Flux::toast("Anda tidak memiliki hak untuk mengonfirmasi transfer ke akun ini.", variant: 'danger');
             return;
         }
@@ -128,7 +132,7 @@ $rejectTransfer = function ($transferId) {
     try {
         $transfer = FinanceTransfer::findOrFail($transferId);
 
-        if (!auth()->user()->hasRole('Super Admin') && $transfer->toAccount->user_id !== auth()->id()) {
+        if (!$transfer->toAccount->canBeManagedForTransferBy()) {
             \Flux::toast("Anda tidak memiliki hak untuk menolak transfer ke akun ini.", variant: 'danger');
             return;
         }
@@ -278,8 +282,7 @@ on(['echo:kanban,KanbanUpdated' => '$refresh']);
                 <flux:select wire:model="from_account_id" label="Dari Akun (Sumber Dana)">
                     <flux:select.option value="">Pilih Akun Sumber...</flux:select.option>
                     @foreach($this->accounts as $account)
-                        <!-- Hanya tampilkan akun milik user saat ini, kecuali Super Admin -->
-                        @if(auth()->user()->hasRole('Super Admin') || $account->user_id === auth()->id())
+                        @if($account->canBeManagedForTransferBy())
                             <flux:select.option value="{{ $account->id }}">{{ $account->name }} (Saldo: Rp {{ number_format($account->current_balance, 0, ',', '.') }})</flux:select.option>
                         @endif
                     @endforeach

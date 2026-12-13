@@ -176,6 +176,13 @@ new class extends Component {
             $this->isInventoryUrl = true; // Saat edit, biarkan switch muncul
             $this->requires_label = $item->requires_label;
         } else {
+            if (is_solo_mode()) {
+                app(\App\Services\BusinessModeService::class)->ensureSoloDefaults(auth()->id());
+                $this->units = Unit::orderBy('name')->get();
+                $this->types = Type::orderBy('name')->get();
+                $this->categories = Category::orderBy('name')->get();
+            }
+
             $this->item_id = null;
             $this->code = '';
             $this->alias = '';
@@ -184,10 +191,10 @@ new class extends Component {
             $this->tags = [];
             $this->description = '';
             $this->image = null;
-            $this->unit_id = '';
-            $this->type_id = '';
-            $this->category_id = '';
-            $this->subcategories = [];
+            $this->unit_id = is_solo_mode() ? ($this->units->first()?->id ?? '') : '';
+            $this->type_id = is_solo_mode() ? ($this->types->first()?->id ?? '') : '';
+            $this->category_id = is_solo_mode() ? ($this->categories->first()?->id ?? '') : '';
+            $this->subcategories = $this->category_id ? SubCategory::where('category_id', $this->category_id)->orderBy('name')->get() : [];
             $this->sub_category_id = '';
             $this->purchase_price = 0;
             $this->selling_price = 0;
@@ -416,6 +423,18 @@ new class extends Component {
 
     public function deleteType(): void
     {
+        if (! $this->type_id) {
+            return;
+        }
+
+        $fallbackType = Type::where('id', '!=', $this->type_id)
+            ->where('name', 'like', '%bahan baku utama%')
+            ->first();
+
+        if ($fallbackType) {
+            Item::where('type_id', $this->type_id)->update(['type_id' => $fallbackType->id]);
+        }
+
         Type::find($this->type_id)?->delete();
         $this->types = Type::orderBy('name')->get();
         $this->type_id = '';

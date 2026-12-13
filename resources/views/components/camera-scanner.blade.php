@@ -72,8 +72,17 @@
     </div>
 
     <script>
-        const initCameraScanner = () => {
-            Alpine.data('cameraScannerComponent', () => ({
+        (() => {
+            if (window._cameraScannerComponentRegistered) {
+                return;
+            }
+            window._cameraScannerComponentRegistered = true;
+
+            const initCameraScanner = () => {
+                if (!window.Alpine) {
+                    return;
+                }
+                Alpine.data('cameraScannerComponent', () => ({
                 isLoading: false,
                 isScanning: false,
                 isStopping: false,
@@ -403,13 +412,14 @@
                     }
                 }
             }));
-        };
+            };
 
-        if (window.Alpine) {
-            initCameraScanner();
-        } else {
-            document.addEventListener('alpine:init', initCameraScanner);
-        }
+            if (window.Alpine) {
+                initCameraScanner();
+            } else {
+                document.addEventListener('alpine:init', initCameraScanner);
+            }
+        })();
     </script>
     
     <style>

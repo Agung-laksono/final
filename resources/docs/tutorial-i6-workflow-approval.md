@@ -1,89 +1,71 @@
-# 🔧 Tutorial I.6 — Pengaturan Workflow Approval
+# 🔧 Tutorial I.6 — Pengaturan Mode Usaha & Workflow Approval
 
-**Durasi video:** ~8 menit | **Role:** Super Admin
-
----
-
-## Tujuan Tutorial
-
-Cara mengonfigurasi alur persetujuan (approval workflow) untuk menyesuaikan kebutuhan bisnis — apakah membutuhkan verifikasi bertingkat atau proses otomatis.
+**Role:** Super Admin | **Lokasi Menu:** `Pengaturan Aplikasi → Mode Usaha & Workflow` (`/settings/workflow`)
 
 ---
 
-## Konsep Workflow: Solo vs Tim
+## Tujuan
 
-Aplikasi mendukung dua mode operasi:
+Menyesuaikan struktur alur aplikasi dengan jumlah karyawan saat ini — mulai dari **Mode Solo (1 Orang)**, **Mode Bertahap (+1 Karyawan)**, hingga **Mode Tim Penuh** — serta mengatur kapan transaksi membutuhkan persetujuan manual.
+
+---
+
+## 1. Memilih Mode Operasional Usaha
+
+Di halaman `/settings/workflow`, terdapat 3 pilihan mode utama (selengkapnya lihat [Panduan Mode Solo, +1, & Tim](/docs/panduan-mode-solo-gradual-team)):
 
 | Mode | Deskripsi | Cocok Untuk |
-|------|-----------|-------------|
-| **Mode Solo (Otomatis)** | Setiap transaksi langsung diproses tanpa perlu approval | Bisnis kecil, pemilik = operator |
-| **Mode Tim (Verifikasi)** | Setiap transaksi butuh persetujuan kepala divisi | Bisnis menengah-besar dengan tim terpisah |
+|---|---|---|
+| **Mode Solo (1 Orang)** | Semua proses dikendalikan dari Kokpit Usaha & Detail Pesanan tanpa serah-terima antar-divisi | Pemilik = operator tunggal |
+| **Mode Bertahap (+1 Karyawan)** | Memilih area mana saja yang sudah didelegasikan ke karyawan; area lain tetap ringkas | Tim kecil yang sedang bertumbuh |
+| **Mode Tim Penuh** | Kelima area (`Sales`, `Gudang`, `Produksi`, `Purchasing`, `Finance`) aktif penuh dengan kontrol persetujuan terpisah | Perusahaan dengan struktur divisi lengkap |
 
 ---
 
-## Langkah-Langkah
+## 2. Pengaturan Khusus Mode Solo
 
-### 1. Membuka Pengaturan Workflow
-
-1. Login sebagai **Super Admin**
-2. Klik **Pengaturan → Workflow**
-3. Halaman konfigurasi workflow terbuka
-
-### 2. Memahami Toggle Workflow
-
-Setiap modul memiliki toggle tersendiri:
-
-| Toggle | Jika ON (Tim) | Jika OFF (Solo) |
-|--------|--------------|-----------------|
-| **Sales Order** | SO butuh approval Kepala Sales | SO langsung Diproses |
-| **Purchase Order** | PO butuh approval Kepala Purchasing | PO langsung Approved |
-| **Work Order** | WO butuh approval Kepala Produksi | WO langsung Siap Berjalan |
-| **Penerimaan Barang QC** | Butuh verifikasi QC dulu | Barang otomatis masuk stok |
-
-### 3. Mengaktifkan/Menonaktifkan Workflow
-
-1. Klik toggle yang ingin diubah
-2. Konfirmasi perubahan
-3. **Langsung aktif** — tidak perlu restart
-
-### 4. Rekomendasi Pengaturan
-
-#### Untuk Bisnis Baru / Tim Kecil
-```
-Sales Order     → OFF (Solo)
-Purchase Order  → OFF (Solo)
-Work Order      → OFF (Solo)
-QC Penerimaan   → OFF (Solo)
-```
-*Semua proses otomatis, tidak perlu klik approval berulang*
-
-#### Untuk Bisnis Berkembang / Tim Terpisah
-```
-Sales Order     → ON (Tim) — Kepala Sales approve
-Purchase Order  → ON (Tim) — Kepala Purchasing approve
-Work Order      → OFF (Solo) — Kepala Produksi langsung buat
-QC Penerimaan   → ON (Tim) — Wajib verifikasi fisik barang
-```
-
-#### Untuk Bisnis Besar / Kontrol Ketat
-```
-Semua toggle    → ON (Tim)
-```
-*Setiap transaksi terverifikasi bertingkat*
+Saat **Mode Solo** dipilih, tersedia saklar tambahan:
+- **Aktifkan Modul Produksi & Pengrajin (SPK / Maklon)** (`solo_enable_production`): matikan jika usaha murni jual-beli barang jadi tanpa perakitan/maklon sehingga seluruh menu produksi disembunyikan.
 
 ---
 
-## Dampak Perubahan Workflow
+## 3. Saklar Delegasi Area pada Mode Bertahap (+1)
 
-> **Penting**: Perubahan workflow **hanya berlaku untuk transaksi baru** setelah perubahan disimpan. Transaksi yang sudah berjalan tidak terpengaruh.
+Saat **Mode Bertahap (+1)** dipilih, Anda dapat mencentang area mana saja yang sudah memiliki karyawan terpisah:
+1. **Produksi & Pengrajin** (`delegated_production`)
+2. **Gudang & Pengiriman** (`delegated_warehouse`)
+3. **Penjualan / Admin Sales** (`delegated_sales`)
+4. **Pembelian (Purchasing)** (`delegated_purchase`)
+5. **Keuangan (Finance)** (`delegated_finance`)
+
+Area yang **tidak dicentang** tetap melewati approval otomatis dan menyembunyikan menu handoff internalnya.
+
+---
+
+## 4. Pengaturan Detail Workflow (Saat Mode Tim / Area Terdelegasi)
+
+Untuk area yang sudah didelegasikan (atau di Mode Tim Penuh), Anda dapat mengaktifkan/menonaktifkan 8 saklar kontrol:
+
+| Kelompok | Saklar Pengaturan | Dampak Jika Aktif (`ON`) |
+|---|---|---|
+| **Gudang & Pengiriman** | `Tim Gudang Mengelola Pengiriman & Input Resi Ekspedisi` (`gudang_handles_shipping`) | Gudang mengisi kurir & resi di menu Pengiriman Penjualan; jika `OFF`, diisi oleh Sales |
+| **Gudang & Pengiriman** | `Kepala Gudang: Verifikasi Pengeluaran Barang (Outbound)` (`require_outbound_approval`) | Pengeluaran stok saat packing butuh persetujuan Kepala Gudang terlebih dahulu |
+| **Gudang & Pengiriman** | `Gudang Inbox: Verifikasi Penerimaan Barang Supplier (Inbound)` (`require_inventory_approval`) | Barang datang dari supplier wajib diverifikasi fisik sebelum menambah stok |
+| **Penjualan** | `Sales Manager: Butuh Persetujuan Sales Order` (`require_sales_approval`) | SO baru masuk status `Menunggu Persetujuan` dan harus di-ACC Kepala Sales |
+| **Keuangan** | `Finance: Butuh Validasi Pembayaran` (`require_finance_approval`) | Bukti pembayaran masuk ke `/finance/inbox` dan wajib diverifikasi Finance sebelum masuk kas |
+| **Pembelian** | `Purchasing Manager: Butuh Persetujuan PO Baru` (`require_purchase_approval`) | PO baru & SPK Maklon baru masuk status `Menunggu ACC` untuk direview di `/finance/payables` |
+| **Produksi** | `Kepala Produksi: Persetujuan Surat Perintah Kerja (SPK)` (`require_production_approval`) | SPK menunggu persetujuan Kepala Produksi sebelum dikerjakan |
+| **Produksi** | `Quality Control: Verifikasi Barang Jadi` (`require_qc_approval`) | Barang jadi hasil produksi masuk menu `Penerimaan Fisik (QC)` sebelum masuk stok gudang |
+
+> [!IMPORTANT]
+> Perubahan mode dan workflow **hanya memengaruhi transaksi baru** atau alur setelah tombol **Simpan Pengaturan Mode & Workflow** diklik. Transaksi lama tetap melanjutkan statusnya tanpa kehilangan data.
 
 ---
 
 ## Yang Perlu Diperhatikan
 
-- Jika workflow **Sales** di-ON tapi tidak ada Kepala Sales yang login → SO akan menumpuk
-- Pastikan sudah ada pengguna dengan role yang tepat **sebelum** mengaktifkan workflow Tim
-- Selama masa transisi, beritahu semua tim tentang perubahan alur kerja
+- Pastikan sudah ada pengguna dengan role yang sesuai di `/settings/users` sebelum mendelegasikan area atau menyalakan approval di Mode Tim agar transaksi tidak menumpuk di antrean ACC.
+- Klik tombol **Simpan Pengaturan Mode & Workflow** di bagian bawah halaman setelah melakukan perubahan (sistem akan otomatis membersihkan cache navigasi & workflow).
 
 ---
 

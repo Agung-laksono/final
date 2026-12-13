@@ -63,17 +63,17 @@ new class extends Component {
         if ($this->lastContext !== $context) {
             $this->context = $context;
             $this->lastContext = $context;
-            
+
             $type = null;
-            if ($context === 'purchase') {
+            if (in_array($context, ['purchase', 'production_material', 'production'], true)) {
                 $type = Type::where('name', 'like', '%bahan baku utama%')->first();
-            } elseif ($context === 'sales') {
+            } elseif (in_array($context, ['sales', 'production_product'], true)) {
                 $type = Type::where('name', 'like', '%produk jadi%')->first();
             }
-            
+
             $this->typeId = $type ? $type->id : '';
         }
-        
+
         $this->resetPage();
     }
 
@@ -205,7 +205,24 @@ new class extends Component {
             <div class="hidden sm:flex items-start">
                 <div>
                     <flux:heading size="lg">Galeri Barang</flux:heading>
-                    <flux:subheading>Cari dan pilih barang untuk dimasukkan ke Purchase Order.</flux:subheading>
+                    <flux:subheading>
+                        @switch($context)
+                            @case('production_material')
+                                Cari dan pilih bahan baku utama untuk komposisi BOM.
+                                @break
+                            @case('production_product')
+                                Pilih produk jadi yang akan dibuatkan resep produksi.
+                                @break
+                            @case('sales')
+                                Cari dan pilih produk untuk dimasukkan ke Pesanan Penjualan.
+                                @break
+                            @case('inventory')
+                                Cari dan pilih barang dari daftar inventori gudang.
+                                @break
+                            @default
+                                Cari dan pilih barang untuk dimasukkan ke Purchase Order.
+                        @endswitch
+                    </flux:subheading>
                 </div>
             </div>
             
@@ -371,11 +388,15 @@ new class extends Component {
                                 <button type="button" 
                                         @click.stop="
                                             playSelectSound('click');
-                                            const idx = $data.items.findIndex(i => i.item_id == {{ $item->id }} && (!i.custom_attachments || i.custom_attachments.length === 0));
-                                            if (idx !== -1) {
-                                                $data.removeItem(idx);
-                                                activeVariants[{{ $item->id }}] = null;
+                                            if (typeof $data.removeItem === 'function') {
+                                                const idx = $data.items.findIndex(i => i.item_id == {{ $item->id }} && (!i.custom_attachments || i.custom_attachments.length === 0));
+                                                if (idx !== -1) {
+                                                    $data.removeItem(idx);
+                                                }
+                                            } else {
+                                                $dispatch('gallery-unselect-item', { item_id: {{ $item->id }} });
                                             }
+                                            activeVariants[{{ $item->id }}] = null;
                                         "
                                         class="absolute top-2 right-2 z-50 pointer-events-auto bg-black/35 hover:bg-rose-600 dark:bg-zinc-800/40 dark:hover:bg-rose-600 text-white rounded-full p-1 shadow border border-white/20 backdrop-blur-sm active:scale-95 transition-all focus:outline-none"
                                         title="Batalkan Pilihan">
@@ -445,7 +466,7 @@ new class extends Component {
                                                  'aset' => 'bg-slate-600',
                                                  'custom' => 'bg-rose-500',
                                              ];
-                                             $typeName = strtolower($item->type->name);
+                                             $typeName = strtolower(trim($item->type->name ?? ''));
                                              $defaultColors = ['bg-indigo-500', 'bg-rose-500', 'bg-cyan-500', 'bg-teal-500', 'bg-fuchsia-500'];
                                              $color = $colors[$typeName] ?? $defaultColors[$item->type->id % count($defaultColors)];
                                          @endphp
@@ -619,9 +640,13 @@ new class extends Component {
                                         <button type="button" 
                                                 @click.stop="
                                                     playSelectSound('click');
-                                                    const idx = $data.items.findIndex(i => i.item_id == {{ $item->id }} && i.image === '{{ $v->custom_attachments ? $v->custom_attachments[0] : '' }}');
-                                                    if (idx !== -1) {
-                                                        $data.removeItem(idx);
+                                                    if (typeof $data.removeItem === 'function') {
+                                                        const idx = $data.items.findIndex(i => i.item_id == {{ $item->id }} && i.image === '{{ $v->custom_attachments ? $v->custom_attachments[0] : '' }}');
+                                                        if (idx !== -1) {
+                                                            $data.removeItem(idx);
+                                                        }
+                                                    } else {
+                                                        $dispatch('gallery-unselect-item', { item_id: {{ $item->id }} });
                                                     }
                                                 "
                                                 class="absolute top-2 left-2 z-50 pointer-events-auto bg-black/35 hover:bg-rose-600 dark:bg-zinc-800/40 dark:hover:bg-rose-600 text-white rounded-full p-1 shadow border border-white/20 backdrop-blur-sm active:scale-95 transition-all focus:outline-none"

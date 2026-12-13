@@ -40,7 +40,24 @@ mount(function ($slug = 'alur-kerja-sistem') {
     
     if (File::exists($filePath)) {
         $markdown = File::get($filePath);
-        $this->htmlContent = Str::markdown($markdown);
+        $html = Str::markdown($markdown);
+        $alertLabels = [
+            'TIP' => 'Tips',
+            'NOTE' => 'Catatan',
+            'IMPORTANT' => 'Penting',
+            'WARNING' => 'Peringatan',
+            'CAUTION' => 'Perhatian',
+        ];
+        $this->htmlContent = preg_replace_callback(
+            '#<blockquote>\s*<p>\[!(TIP|NOTE|IMPORTANT|WARNING|CAUTION)\](?:<br[^>]*>|\s)+#i',
+            function ($matches) use ($alertLabels) {
+                $type = strtoupper($matches[1]);
+                $slug = strtolower($type);
+                $label = $alertLabels[$type] ?? $type;
+                return "<blockquote class=\"doc-alert doc-alert-{$slug}\"><p><span class=\"doc-alert-title\">{$label}</span> ";
+            },
+            $html
+        ) ?? $html;
         $this->title = Str::headline(str_replace('-', ' ', $this->slug));
     } else {
         abort(404, 'Dokumen tidak ditemukan.');

@@ -63,14 +63,17 @@ new class extends Component {
     public function with()
     {
         // Jangan eager load 'items' dulu untuk seluruh data, agar hemat memori
-        $query = PurchaseOrder::with(['vendor', 'payments'])
+        $query = PurchaseOrder::with(['vendor', 'payments', 'productionOrders:id,purchase_order_id,order_number,phase_type'])
             ->whereNotIn('status', ['draft', 'archived']); // Hanya yang sudah rilis
-            
+
         if ($this->search) {
-            $query->where('po_number', 'like', '%' . $this->search . '%')
-                  ->orWhereHas('vendor', function($q) {
-                      $q->where('name', 'like', '%' . $this->search . '%');
-                  });
+            $term = '%' . trim((string) $this->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('po_number', 'like', $term)
+                    ->orWhereHas('vendor', function ($q2) use ($term) {
+                        $q2->where('name', 'like', $term);
+                    });
+            });
         }
         
         $allOrders = $query->latest()->get();
@@ -156,7 +159,7 @@ new class extends Component {
         }
 
         if (!empty($neededIds)) {
-            $itemsEager = PurchaseOrder::with('items.item')->whereIn('id', $neededIds)->get()->keyBy('id');
+            $itemsEager = PurchaseOrder::with('items.item.unit')->whereIn('id', $neededIds)->get()->keyBy('id');
             foreach ($finalOrders as $key => $collection) {
                 $finalOrders[$key] = $collection->map(function ($po) use ($itemsEager) {
                     $po->setRelation('items', $itemsEager[$po->id]->items ?? collect());
@@ -176,8 +179,8 @@ new class extends Component {
     public function openApprovalModal($poId)
     {
         $this->resetValidation();
-        $po = PurchaseOrder::with(['vendor', 'items.item', 'creator'])->find($poId);
-        
+        $po = PurchaseOrder::with(['vendor', 'items.item.unit', 'creator', 'productionOrders.item.unit'])->find($poId);
+
         if ($po) {
             $this->selectedPoId = $po->id;
             $this->selectedPo = $po;
@@ -331,69 +334,102 @@ new class extends Component {
 
     public function approveSpk()
     {
-        $po = PurchaseOrder::find($this->selectedPoId);
+        $po = PurchaseOrder::with(['creator', 'productionOrders'])->find($this->selectedPoId);
         if ($po && $po->status === 'pending_approval') {
+            $isSpk = $po->isProductionSpk();
+
             DB::beginTransaction();
             try {
                 $po->status = 'processing';
                 $po->save();
-                
-                // Update related ProductionOrders
-                \Modules\Production\Models\ProductionOrder::where('purchase_order_id', $po->id)
-                    ->update(['status' => 'in_production']);
-                    
+
+                if ($isSpk) {
+                    \Modules\Production\Models\ProductionOrder::where('purchase_order_id', $po->id)
+                        ->update(['status' => 'in_production']);
+                }
+
                 DB::commit();
-                
-                \App\Events\KanbanUpdated::safeDispatch('production_order');
+
+                if ($isSpk) {
+                    \App\Events\KanbanUpdated::safeDispatch('production_order');
+                } else {
+                    \App\Events\KanbanUpdated::safeDispatch('purchase_order');
+                }
                 \App\Events\KanbanUpdated::safeDispatch('finance_payables');
-                
-                $notification = app(\App\Notifications\PurchaseOrderStatusChangedNotification::class, ['order' => $po, 'action' => 'disetujui', 'actorName' => auth()->user()->name]);
-                \Illuminate\Support\Facades\Notification::send($po->creator, $notification);
-                
+
+                if ($po->creator) {
+                    $notification = app(\App\Notifications\PurchaseOrderStatusChangedNotification::class, [
+                        'order' => $po,
+                        'action' => 'disetujui',
+                        'actorName' => auth()->user()->name,
+                    ]);
+                    \Illuminate\Support\Facades\Notification::send($po->creator, $notification);
+                }
+
                 $this->showApprovalModal = false;
-                \Flux::toast('Pengajuan berhasil disetujui (ACC).', variant: 'success');
+                \Flux::toast(
+                    $isSpk ? 'Pengajuan SPK Produksi berhasil disetujui (ACC).' : 'Pengajuan PO Pembelian berhasil disetujui (ACC).',
+                    variant: 'success'
+                );
             } catch (\Exception $e) {
                 DB::rollBack();
                 \Flux::toast('Gagal menyetujui pengajuan: ' . $e->getMessage(), variant: 'danger');
             }
         }
     }
-    
+
     public function submitRejectSpk()
     {
         $this->validate([
-            'rejectReason' => 'required|min:5'
+            'rejectReason' => 'required|min:5',
         ], [
             'rejectReason.required' => 'Alasan penolakan wajib diisi.',
-            'rejectReason.min' => 'Alasan penolakan minimal 5 karakter.'
+            'rejectReason.min' => 'Alasan penolakan minimal 5 karakter.',
         ]);
-        
-        $po = PurchaseOrder::find($this->selectedPoId);
+
+        $po = PurchaseOrder::with(['creator', 'productionOrders'])->find($this->selectedPoId);
         if ($po && $po->status === 'pending_approval') {
+            $isSpk = $po->isProductionSpk();
+
             DB::beginTransaction();
             try {
                 $po->status = 'rejected';
-                $po->notes = $po->notes ? $po->notes . "\n[DITOLAK]: " . $this->rejectReason : "[DITOLAK]: " . $this->rejectReason;
+                $po->notes = $po->notes ? $po->notes . "\n[DITOLAK]: " . $this->rejectReason : '[DITOLAK]: ' . $this->rejectReason;
                 $po->save();
-                
-                \Modules\Production\Models\ProductionOrder::where('purchase_order_id', $po->id)
-                    ->update([
-                        'status' => 'waiting_vendor',
-                        'purchase_order_id' => null,
-                        'vendor_cost' => 0,
-                        'phase_type' => null
-                    ]);
-                    
+
+                if ($isSpk) {
+                    \Modules\Production\Models\ProductionOrder::where('purchase_order_id', $po->id)
+                        ->update([
+                            'status' => 'waiting_vendor',
+                            'purchase_order_id' => null,
+                            'vendor_cost' => 0,
+                            'phase_type' => null,
+                        ]);
+                }
+
                 DB::commit();
-                
-                \App\Events\KanbanUpdated::safeDispatch('production_order');
+
+                if ($isSpk) {
+                    \App\Events\KanbanUpdated::safeDispatch('production_order');
+                } else {
+                    \App\Events\KanbanUpdated::safeDispatch('purchase_order');
+                }
                 \App\Events\KanbanUpdated::safeDispatch('finance_payables');
-                
-                $notification = app(\App\Notifications\PurchaseOrderStatusChangedNotification::class, ['order' => $po, 'action' => 'ditolak', 'actorName' => auth()->user()->name]);
-                \Illuminate\Support\Facades\Notification::send($po->creator, $notification);
-                
+
+                if ($po->creator) {
+                    $notification = app(\App\Notifications\PurchaseOrderStatusChangedNotification::class, [
+                        'order' => $po,
+                        'action' => 'ditolak',
+                        'actorName' => auth()->user()->name,
+                    ]);
+                    \Illuminate\Support\Facades\Notification::send($po->creator, $notification);
+                }
+
                 $this->showApprovalModal = false;
-                \Flux::toast('Pengajuan ditolak.', variant: 'warning');
+                \Flux::toast(
+                    $isSpk ? 'Pengajuan SPK Produksi ditolak.' : 'Pengajuan PO Pembelian ditolak.',
+                    variant: 'warning'
+                );
             } catch (\Exception $e) {
                 DB::rollBack();
                 \Flux::toast('Gagal menolak pengajuan: ' . $e->getMessage(), variant: 'danger');
@@ -453,6 +489,7 @@ new class extends Component {
                                         }
                                     }
                                 }
+                                $isSpk = $po->isProductionSpk();
                             @endphp
                             
                             <div x-data="{ showFooter: false }"
@@ -469,12 +506,17 @@ new class extends Component {
                                      @endif
                                  "
                                  @click.outside="showFooter = false"
-                                 class="bg-white dark:bg-zinc-800 p-2 rounded-lg shadow-sm border-l-4 border-l-emerald-500 border-y border-r border-zinc-200 dark:border-zinc-700 hover:shadow-lg hover:-translate-y-1 hover:border-r-emerald-300 dark:hover:border-r-emerald-500/50 active:scale-[0.98] transition-all duration-200 group relative flex flex-col gap-1 {{ in_array($colKey, ['hold', 'refund', 'void']) ? 'cursor-default' : 'cursor-pointer' }}" wire:key="po-{{ $po->id }}">
+                                 class="bg-white dark:bg-zinc-800 p-2 rounded-lg shadow-sm border-l-4 {{ $colKey === 'pending_approval' ? ($isSpk ? 'border-l-purple-500 hover:border-r-purple-300 dark:hover:border-r-purple-500/50' : 'border-l-sky-500 hover:border-r-sky-300 dark:hover:border-r-sky-500/50') : 'border-l-emerald-500 hover:border-r-emerald-300 dark:hover:border-r-emerald-500/50' }} border-y border-r border-zinc-200 dark:border-zinc-700 hover:shadow-lg hover:-translate-y-1 active:scale-[0.98] transition-all duration-200 group relative flex flex-col gap-1 {{ in_array($colKey, ['hold', 'refund', 'void']) ? 'cursor-default' : 'cursor-pointer' }}" wire:key="po-{{ $po->id }}">
                                 
                                 {{-- Row 1: PO, Vendor & Dates --}}
                                 <div class="flex justify-between items-center">
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         <span class="text-[10px] sm:text-[11px] font-bold font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded shrink-0">{{ $po->po_number }}</span>
+                                        @if($isSpk)
+                                            <span class="text-[8px] font-black text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-900/40 border border-purple-200 dark:border-purple-800 px-1 py-px rounded shadow-xs">SPK Produksi</span>
+                                        @elseif($colKey === 'pending_approval')
+                                            <span class="text-[8px] font-black text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-900/40 border border-sky-200 dark:border-sky-800 px-1 py-px rounded shadow-xs">PO Pembelian</span>
+                                        @endif
                                         @if($po->status === 'rejected')
                                             <span class="text-[8px] font-black text-rose-600 bg-rose-100 border border-rose-200 px-1 py-px rounded shadow-sm">DITOLAK</span>
                                         @elseif($po->status === 'void' || $po->status === 'cancelled')
@@ -501,13 +543,15 @@ new class extends Component {
                                 </div>
                                 
                                 @if($colKey === 'pending_approval' && $po->items->isNotEmpty())
-                                    <div class="mt-1 mb-1 p-1.5 bg-zinc-50 dark:bg-zinc-800/50 border border-dashed border-zinc-200 dark:border-zinc-700 rounded text-[10px] sm:text-xs">
-                                        <div class="text-zinc-500 font-semibold mb-1 border-b border-zinc-200 dark:border-zinc-700 pb-0.5">Detail Produksi:</div>
+                                    <div class="mt-1 mb-1 p-1.5 {{ $isSpk ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-200/80 dark:border-purple-800/50' : 'bg-sky-50/50 dark:bg-sky-950/20 border-sky-200/80 dark:border-sky-800/50' }} border border-dashed rounded text-[10px] sm:text-xs">
+                                        <div class="{{ $isSpk ? 'text-purple-700 dark:text-purple-300 border-purple-200/70 dark:border-purple-800/40' : 'text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-800/40' }} font-semibold mb-1 border-b pb-0.5">
+                                            {{ $isSpk ? 'Rincian Jasa Produksi:' : 'Rincian Barang Pembelian:' }}
+                                        </div>
                                         <ul class="space-y-0.5">
                                             @foreach($po->items->take(3) as $poItem)
-                                                <li class="flex justify-between items-center text-zinc-700 dark:text-zinc-300">
-                                                    <span class="truncate pr-2">- {{ $poItem->item->name ?? $poItem->item_name ?? 'Item Terhapus' }}</span>
-                                                    <span class="font-mono bg-zinc-200 dark:bg-zinc-700 px-1 rounded text-zinc-800 dark:text-zinc-200">{{ $poItem->quantity }}</span>
+                                                <li class="flex justify-between items-center text-zinc-700 dark:text-zinc-300 gap-2">
+                                                    <span class="truncate">- {{ $poItem->item->name ?? $poItem->item_name ?? 'Item Terhapus' }}</span>
+                                                    <span class="font-mono bg-white/80 dark:bg-zinc-700 px-1 rounded text-zinc-800 dark:text-zinc-200 shrink-0">{{ $poItem->quantity }} {{ $poItem->item?->unit?->name ?? 'pcs' }}</span>
                                                 </li>
                                             @endforeach
                                             @if($po->items->count() > 3)
@@ -555,9 +599,9 @@ new class extends Component {
                                     @elseif($colKey === 'hold')
                                         <span class="text-[8px] font-black text-white bg-red-500 px-1.5 py-0.5 rounded shadow-sm">DITAHAN</span>
                                     @elseif($colKey === 'pending_approval')
-                                        <button class="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold px-2.5 py-1 rounded shadow-sm flex items-center gap-1 transition-colors" @click.stop="$wire.openApprovalModal({{ $po->id }})">
+                                        <button class="{{ $isSpk ? 'bg-purple-600 hover:bg-purple-500' : 'bg-sky-600 hover:bg-sky-500' }} text-white text-[10px] font-bold px-2.5 py-1 rounded shadow-sm flex items-center gap-1 transition-colors" @click.stop="$wire.openApprovalModal({{ $po->id }})">
                                             <flux:icon.eye class="w-3 h-3" />
-                                            <span>Review Pengajuan</span>
+                                            <span>{{ $isSpk ? 'Review SPK' : 'Review PO' }}</span>
                                         </button>
                                     @elseif($progress < 100)
                                         <button class="bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold px-2.5 py-1 rounded shadow-sm flex items-center gap-1 transition-colors" @click.stop="$wire.openPaymentModal({{ $po->id }})">
@@ -744,33 +788,69 @@ new class extends Component {
 </flux:modal>
 
 {{-- Approval Modal --}}
-<flux:modal wire:model="showApprovalModal" class="w-full sm:w-[95%] md:w-[32rem] md:max-w-xl">
+<flux:modal wire:model="showApprovalModal" class="w-full sm:w-[95%] md:w-[36rem] md:max-w-2xl">
     @if($selectedPo)
+    @php
+        $isSpk = $selectedPo->isProductionSpk();
+        $itemsSubtotal = (float) $selectedPo->items->sum('subtotal');
+        $ongkir = (float) ($selectedPo->shipping_fee ?? $selectedPo->ongkir ?? 0);
+        $diskon = (float) ($selectedPo->discount ?? $selectedPo->diskon_global ?? 0);
+        $pajak = (float) ($selectedPo->tax ?? $selectedPo->pajak ?? 0);
+        $hasCostAdjustments = ! $isSpk || $ongkir > 0 || $diskon > 0 || $pajak > 0;
+    @endphp
     <div class="space-y-4">
-        <div class="flex justify-between items-center border-b border-zinc-200 dark:border-zinc-700 pb-3">
-            <flux:heading size="lg">Review Pengajuan</flux:heading>
-        </div>
-        
-        <div class="bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-lg border border-zinc-200 dark:border-zinc-700 text-sm shadow-inner">
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <span class="text-zinc-500 text-xs">No PO/SPK:</span>
-                    <div class="font-bold text-zinc-900 dark:text-zinc-100">{{ $selectedPo->po_number }}</div>
+        <div class="flex items-start gap-3 border-b border-zinc-200 dark:border-zinc-700 pb-3 pr-6">
+            <div class="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center {{ $isSpk ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300' }}">
+                @if($isSpk)
+                    <flux:icon.wrench-screwdriver class="w-5 h-5" />
+                @else
+                    <flux:icon.shopping-cart class="w-5 h-5" />
+                @endif
+            </div>
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <flux:heading size="lg" class="!mb-0">
+                        {{ $isSpk ? 'Review Pengajuan SPK Produksi' : 'Review Pengajuan Pembelian (PO)' }}
+                    </flux:heading>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide uppercase border {{ $isSpk ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800' : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800' }}">
+                        {{ $isSpk ? 'SPK Jasa / Maklon' : 'Purchase Order' }}
+                    </span>
                 </div>
-                <div class="col-span-2 sm:col-span-1">
-                    <span class="text-zinc-500 text-xs">Vendor:</span>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    {{ $isSpk ? 'Periksa daftar pekerjaan vendor, SPK terkait, dan total biaya jasa sebelum disetujui.' : 'Periksa daftar barang yang dibeli, harga satuan, ongkir, dan tenggat vendor sebelum disetujui.' }}
+                </p>
+            </div>
+        </div>
+
+        <div class="bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700 text-sm shadow-inner space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                    <span class="text-zinc-500 text-xs">{{ $isSpk ? 'No. SPK Vendor:' : 'No. Purchase Order:' }}</span>
+                    <div class="font-bold font-mono text-zinc-900 dark:text-zinc-100">{{ $selectedPo->po_number }}</div>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span>Tgl Order: <strong class="text-zinc-700 dark:text-zinc-200">{{ $selectedPo->order_date ? \Carbon\Carbon::parse($selectedPo->order_date)->translatedFormat('d M Y') : '-' }}</strong></span>
+                        <span>{{ $isSpk ? 'Tenggat:' : 'Estimasi Tiba:' }}
+                            <strong class="{{ $selectedPo->expected_delivery_date ? 'text-zinc-700 dark:text-zinc-200' : 'italic text-zinc-400' }}">
+                                {{ $selectedPo->expected_delivery_date ? \Carbon\Carbon::parse($selectedPo->expected_delivery_date)->translatedFormat('d M Y') : 'Tidak ditentukan' }}
+                            </strong>
+                        </span>
+                    </div>
+                </div>
+
+                <div>
+                    <span class="text-zinc-500 text-xs">{{ $isSpk ? 'Vendor / Pengrajin Jasa:' : 'Vendor / Supplier:' }}</span>
                     <div class="flex items-center gap-2 mt-1">
                         @if($selectedPo->vendor && $selectedPo->vendor->image)
                             <button type="button" @click="$dispatch('open-lightbox', { url: '{{ Storage::url($selectedPo->vendor->image) }}' })" class="shrink-0 hover:opacity-80 transition-opacity">
                                 <img src="{{ Storage::url($selectedPo->vendor->image) }}" class="w-8 h-8 rounded-full object-cover border border-zinc-200">
                             </button>
                         @elseif($selectedPo->vendor)
-                            <div class="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-[10px] font-bold text-emerald-700 shrink-0 uppercase">
+                            <div class="w-8 h-8 rounded-full {{ $isSpk ? 'bg-purple-100 text-purple-700' : 'bg-sky-100 text-sky-700' }} flex items-center justify-center text-[10px] font-bold shrink-0 uppercase">
                                 {{ substr($selectedPo->vendor->name, 0, 2) }}
                             </div>
                         @endif
-                        <div class="flex flex-col">
-                            <div class="font-bold text-zinc-900 dark:text-zinc-100 text-sm leading-tight">{{ $selectedPo->vendor->name ?? '-' }}</div>
+                        <div class="flex flex-col min-w-0">
+                            <div class="font-bold text-zinc-900 dark:text-zinc-100 text-sm leading-tight truncate">{{ $selectedPo->vendor->name ?? '-' }}</div>
                             @if($selectedPo->vendor && $selectedPo->vendor->phone)
                                 <div class="text-[10px] text-zinc-500">{{ $selectedPo->vendor->phone }}</div>
                             @endif
@@ -780,22 +860,48 @@ new class extends Component {
                         </div>
                     </div>
                 </div>
+
                 <div>
-                    <span class="text-zinc-500 text-xs">Total Biaya Jasa:</span>
-                    <div class="font-bold text-emerald-600 dark:text-emerald-400 text-lg">Rp {{ number_format($selectedPo->total_amount, 0, ',', '.') }}</div>
+                    <span class="text-zinc-500 text-xs">{{ $isSpk ? 'Total Biaya Jasa:' : 'Total Nilai PO:' }}</span>
+                    <div class="font-extrabold {{ $isSpk ? 'text-purple-600 dark:text-purple-400' : 'text-emerald-600 dark:text-emerald-400' }} text-lg">Rp {{ number_format($selectedPo->total_amount, 0, ',', '.') }}</div>
                 </div>
                 <div>
                     <span class="text-zinc-500 text-xs">Diajukan Oleh:</span>
                     <div class="font-semibold text-zinc-800 dark:text-zinc-200">{{ $selectedPo->creator->name ?? 'Sistem' }}</div>
                 </div>
             </div>
-            
-            <div class="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-700">
-                <span class="text-zinc-500 text-xs font-bold mb-2 block uppercase tracking-wider">Detail Item Produksi:</span>
-                <ul class="space-y-2">
+
+            @if($isSpk && $selectedPo->productionOrders->isNotEmpty())
+                <div class="p-2.5 rounded-lg bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/60">
+                    <div class="text-[11px] font-bold text-purple-700 dark:text-purple-300 uppercase tracking-wider mb-1.5">Order Produksi (WO) Terkait</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        @foreach($selectedPo->productionOrders as $prodOrder)
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-zinc-900 border border-purple-200 dark:border-purple-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200">
+                                <span class="font-mono font-bold text-purple-700 dark:text-purple-300">{{ $prodOrder->order_number }}</span>
+                                @if($prodOrder->phase_type)
+                                    <span class="text-zinc-400">&bull;</span>
+                                    <span class="capitalize">{{ $prodOrder->phase_type }}</span>
+                                @endif
+                                <span class="text-zinc-400">&bull;</span>
+                                <span>{{ $prodOrder->requested_qty }} {{ $prodOrder->item?->unit?->name ?? 'pcs' }}</span>
+                            </span>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700">
+                <span class="text-zinc-500 text-xs font-bold mb-2 block uppercase tracking-wider">
+                    {{ $isSpk ? 'Rincian Pekerjaan & Biaya Jasa:' : 'Rincian Barang yang Dibeli:' }}
+                </span>
+                <ul class="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
                     @foreach($selectedPo->items as $item)
-                        <li class="flex justify-between items-center text-sm p-2 bg-white dark:bg-zinc-800 rounded border border-zinc-100 dark:border-zinc-700 gap-3">
-                            <div class="flex items-center gap-3">
+                        @php
+                            $unitLabel = $item->item?->unit?->name ?? 'pcs';
+                            $customAttrs = is_array($item->custom_attributes) ? $item->custom_attributes : (json_decode((string) $item->custom_attributes, true) ?: []);
+                        @endphp
+                        <li class="flex justify-between items-start text-sm p-2.5 bg-white dark:bg-zinc-800 rounded-lg border border-zinc-100 dark:border-zinc-700 gap-3">
+                            <div class="flex items-start gap-3 min-w-0">
                                 @if($item->item && $item->item->image)
                                     <button type="button" @click="$dispatch('open-lightbox', { url: '{{ Storage::url($item->item->image) }}' })" class="w-10 h-10 shrink-0 rounded bg-zinc-100 overflow-hidden border border-zinc-200 hover:opacity-80 transition-opacity" title="Lihat Foto Barang">
                                         <img src="{{ Storage::url($item->item->image) }}" class="w-full h-full object-cover">
@@ -805,43 +911,100 @@ new class extends Component {
                                         <flux:icon.photo class="w-5 h-5" />
                                     </div>
                                 @endif
-                                <div class="flex flex-col">
-                                    <span class="font-medium text-zinc-700 dark:text-zinc-300 leading-tight">{{ $item->item->name ?? $item->item_name }}</span>
-                                    <span class="text-[10px] text-zinc-500">{{ $item->item->code ?? '' }}</span>
+                                <div class="flex flex-col min-w-0">
+                                    <span class="font-semibold text-zinc-800 dark:text-zinc-200 leading-tight">{{ $item->item->name ?? $item->item_name }}</span>
+                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500 mt-0.5">
+                                        @if($item->item?->code)
+                                            <span class="font-mono">{{ $item->item->code }}</span>
+                                            <span>&bull;</span>
+                                        @endif
+                                        <span>{{ $item->quantity }} {{ $unitLabel }} &times; Rp {{ number_format((float) $item->unit_price, 0, ',', '.') }}</span>
+                                    </div>
+                                    @if($item->notes)
+                                        <div class="text-[11px] text-zinc-500 dark:text-zinc-400 italic mt-0.5">{{ $item->notes }}</div>
+                                    @endif
+                                    @if(!empty($customAttrs))
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                            @foreach($customAttrs as $attrKey => $attrVal)
+                                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">{{ $attrKey }}: {{ is_array($attrVal) ? implode(', ', $attrVal) : $attrVal }}</span>
+                                            @endforeach
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
-                            <span class="font-bold text-zinc-900 dark:text-zinc-100 bg-zinc-100 dark:bg-zinc-700 px-2 py-0.5 rounded shrink-0">{{ $item->quantity }} pcs</span>
+                            <div class="text-right shrink-0">
+                                <div class="font-bold text-zinc-900 dark:text-zinc-100">Rp {{ number_format((float) $item->subtotal, 0, ',', '.') }}</div>
+                                <span class="inline-block mt-0.5 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-700 px-1.5 py-0.5 rounded">{{ $item->quantity }} {{ $unitLabel }}</span>
+                            </div>
                         </li>
                     @endforeach
                 </ul>
             </div>
-            
+
+            @if($hasCostAdjustments)
+                <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700 space-y-1 text-xs">
+                    <div class="flex justify-between text-zinc-600 dark:text-zinc-400">
+                        <span>{{ $isSpk ? 'Subtotal Jasa Item' : 'Subtotal Barang' }}</span>
+                        <span class="font-medium text-zinc-800 dark:text-zinc-200">Rp {{ number_format($itemsSubtotal, 0, ',', '.') }}</span>
+                    </div>
+                    @if($ongkir > 0)
+                        <div class="flex justify-between text-zinc-600 dark:text-zinc-400">
+                            <span>Ongkos Kirim</span>
+                            <span class="font-medium text-zinc-800 dark:text-zinc-200">+ Rp {{ number_format($ongkir, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
+                    @if($diskon > 0)
+                        <div class="flex justify-between text-rose-600 dark:text-rose-400">
+                            <span>Diskon Global</span>
+                            <span class="font-medium">- Rp {{ number_format($diskon, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
+                    @if($pajak > 0)
+                        <div class="flex justify-between text-zinc-600 dark:text-zinc-400">
+                            <span>Pajak / PPN</span>
+                            <span class="font-medium text-zinc-800 dark:text-zinc-200">+ Rp {{ number_format($pajak, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
+                    <div class="flex justify-between pt-1.5 border-t border-dashed border-zinc-200 dark:border-zinc-700 font-bold text-sm text-zinc-900 dark:text-white">
+                        <span>{{ $isSpk ? 'Total Biaya Jasa' : 'Total Tagihan PO' }}</span>
+                        <span class="{{ $isSpk ? 'text-purple-600 dark:text-purple-400' : 'text-emerald-600 dark:text-emerald-400' }}">Rp {{ number_format((float) $selectedPo->total_amount, 0, ',', '.') }}</span>
+                    </div>
+                </div>
+            @endif
+
             @if($selectedPo->notes)
-            <div class="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-700">
+            <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700">
                 <span class="text-zinc-500 text-xs font-bold mb-1 block uppercase tracking-wider">Catatan Pengajuan:</span>
-                <div class="text-zinc-700 dark:text-zinc-300 italic">{{ $selectedPo->notes }}</div>
+                <div class="text-zinc-700 dark:text-zinc-300 italic whitespace-pre-line text-xs leading-relaxed">{{ $selectedPo->notes }}</div>
             </div>
             @endif
         </div>
-        
+
         <div x-show="$wire.isRejecting" x-collapse>
             <div class="pt-2">
-                <flux:textarea wire:model="rejectReason" label="Alasan Penolakan" placeholder="Harap sebutkan alasan kenapa SPK ditolak..." class="mb-2" rows="3" />
+                <flux:textarea wire:model="rejectReason" label="Alasan Penolakan" placeholder="{{ $isSpk ? 'Harap sebutkan alasan kenapa SPK produksi ditolak...' : 'Harap sebutkan alasan kenapa PO pembelian ditolak...' }}" class="mb-2" rows="3" />
+                <flux:error name="rejectReason" />
             </div>
         </div>
-        
+
         <div class="flex gap-3 justify-end pt-2 border-t border-zinc-200 dark:border-zinc-700 mt-4">
             <template x-if="!$wire.isRejecting">
-                <flux:button variant="danger" wire:click="$set('isRejecting', true)" class="w-1/2">Tolak SPK</flux:button>
+                <flux:button variant="danger" wire:click="$set('isRejecting', true)" class="w-1/2">
+                    {{ $isSpk ? 'Tolak SPK' : 'Tolak PO' }}
+                </flux:button>
             </template>
             <template x-if="$wire.isRejecting">
                 <div class="flex gap-3 w-full">
                     <flux:button wire:click="$set('isRejecting', false)" class="w-1/3">Batal</flux:button>
-                    <flux:button variant="danger" wire:click="submitRejectSpk" class="w-2/3">Konfirmasi Tolak</flux:button>
+                    <flux:button variant="danger" wire:click="submitRejectSpk" class="w-2/3">
+                        {{ $isSpk ? 'Konfirmasi Tolak SPK' : 'Konfirmasi Tolak PO' }}
+                    </flux:button>
                 </div>
             </template>
             <template x-if="!$wire.isRejecting">
-                <flux:button variant="primary" wire:click="approveSpk" class="w-1/2 bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white">Setujui SPK</flux:button>
+                <flux:button variant="primary" wire:click="approveSpk" class="w-1/2 {{ $isSpk ? 'bg-purple-600 hover:bg-purple-700 border-purple-600' : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600' }} text-white">
+                    {{ $isSpk ? 'Setujui SPK' : 'Setujui PO' }}
+                </flux:button>
             </template>
         </div>
     </div>

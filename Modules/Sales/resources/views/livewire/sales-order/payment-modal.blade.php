@@ -438,6 +438,7 @@ $rejectPayment = function ($paymentId) {
                 
                 @php
                     $terbayarHistory = $order->payments()->where('status', 'verified')->sum('amount');
+                    $pendingHistory = $order->payments()->where('status', 'pending')->sum('amount');
                     $sisaHistory = $order->total_amount - $terbayarHistory;
                 @endphp
                 <div class="mt-4 pt-3 border-t border-zinc-200 dark:border-zinc-700 text-sm">
@@ -445,6 +446,12 @@ $rejectPayment = function ($paymentId) {
                         <span>Telah Dibayar (Tervalidasi):</span>
                         <span class="font-medium text-emerald-600 dark:text-emerald-400">Rp {{ number_format($terbayarHistory, 0, ',', '.') }}</span>
                     </div>
+                    @if($pendingHistory > 0)
+                        <div class="flex justify-between mt-1 text-amber-700 dark:text-amber-400">
+                            <span>Menunggu Verifikasi Finance:</span>
+                            <span class="font-semibold">Rp {{ number_format($pendingHistory, 0, ',', '.') }}</span>
+                        </div>
+                    @endif
                     <div class="flex justify-between mt-1 font-bold">
                         <span class="text-zinc-800 dark:text-zinc-200">Sisa Tagihan (Belum Tervalidasi):</span>
                         <span class="{{ $sisaHistory <= 0 ? 'text-zinc-400' : 'text-red-600 dark:text-red-400' }}">Rp {{ number_format(max(0, $sisaHistory), 0, ',', '.') }}</span>
