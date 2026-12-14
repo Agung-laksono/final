@@ -5,13 +5,16 @@ namespace App\Services;
 use App\Models\Setting;
 use Exception;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use ZipArchive;
 
 class UpdateService
 {
+    public const UPDATE_LOCK_CACHE_KEY = 'system_updating_lock';
+
     private $tempZipPath;
 
     private $extractPath;
@@ -23,37 +26,79 @@ class UpdateService
     }
 
     /**
-     * Cek versi terbaru dari GitHub.
+     * Ambil SHA commit yang sedang terpasang di server.
      */
-    public function checkLatestUpdate($repo, $branch = 'main')
+    public function getLocalSha(): ?string
     {
+        $localSha = Setting::where('key', 'system_current_sha')->value('value');
+        if (! $localSha && file_exists(base_path('.git'))) {
+            @exec('git rev-parse HEAD', $gitOutput);
+            $localSha = $gitOutput[0] ?? null;
+        }
+
+        return $localSha ?: null;
+    }
+
+    /**
+     * Cek 2–4 commit terbaru dari GitHub pada branch terpilih.
+     */
+    public function checkLatestUpdate($repo, $branch = 'main', int $limit = 4)
+    {
+        $limit = max(2, min(4, $limit));
         $timestamp = now()->timestamp;
         $response = Http::withHeaders([
             'User-Agent' => 'ERP-Update-System',
             'Cache-Control' => 'no-cache',
-        ])->get("https://api.github.com/repos/{$repo}/commits/{$branch}?t={$timestamp}");
+        ])->get("https://api.github.com/repos/{$repo}/commits", [
+            'sha' => $branch,
+            'per_page' => $limit,
+            't' => $timestamp,
+        ]);
 
         if ($response->successful()) {
-            $data = $response->json();
-            $latestSha = $data['sha'] ?? null;
-
-            // Dapatkan SHA terpasang saat ini di aplikasi
-            $localSha = Setting::where('key', 'system_current_sha')->value('value');
-            if (! $localSha && file_exists(base_path('.git'))) {
-                @exec('git rev-parse HEAD', $gitOutput);
-                $localSha = $gitOutput[0] ?? null;
+            $items = $response->json();
+            if (! is_array($items) || empty($items)) {
+                return [
+                    'status' => 'error',
+                    'message' => 'Daftar commit tidak ditemukan pada branch tersebut.',
+                ];
             }
 
-            $isUpToDate = ! empty($localSha) && ! empty($latestSha) && (substr($localSha, 0, 7) === substr($latestSha, 0, 7));
+            // Jika API mengembalikan single object (assoc array), bungkus jadi list
+            if (isset($items['sha'])) {
+                $items = [$items];
+            }
+
+            $localSha = $this->getLocalSha();
+            $commits = collect($items)->take($limit)->map(function ($item) use ($localSha) {
+                $sha = (string) ($item['sha'] ?? '');
+                $fullMessage = trim((string) ($item['commit']['message'] ?? ''));
+                $title = Str::of($fullMessage)->before("\n")->limit(110)->toString();
+
+                return [
+                    'sha' => $sha,
+                    'short_sha' => substr($sha, 0, 7),
+                    'title' => $title !== '' ? $title : 'Tanpa pesan commit',
+                    'message' => $fullMessage,
+                    'author' => $item['commit']['author']['name'] ?? ($item['author']['login'] ?? 'Developer'),
+                    'date' => $item['commit']['author']['date'] ?? '',
+                    'url' => $item['html_url'] ?? '',
+                    'is_installed' => ! empty($localSha) && ! empty($sha) && substr($localSha, 0, 7) === substr($sha, 0, 7),
+                ];
+            })->values()->all();
+
+            $latest = $commits[0];
+            $isUpToDate = $latest['is_installed'];
 
             return [
                 'status' => 'success',
-                'commit_sha' => $latestSha,
+                'commit_sha' => $latest['sha'],
                 'local_sha' => $localSha,
                 'is_up_to_date' => $isUpToDate,
-                'commit_message' => $data['commit']['message'] ?? '',
-                'date' => $data['commit']['author']['date'] ?? '',
-                'url' => $data['html_url'] ?? '',
+                'commit_message' => $latest['message'],
+                'date' => $latest['date'],
+                'url' => $latest['url'],
+                'commits' => $commits,
             ];
         }
 
@@ -64,11 +109,91 @@ class UpdateService
     }
 
     /**
-     * Tahap 1: Unduh file ZIP dari GitHub
+     * Tentukan URL arsip ZIP GitHub (commit SHA spesifik atau HEAD branch).
      */
-    public function downloadUpdate($repo, $branch = 'main')
+    public function resolveDownloadUrl(string $repo, string $branch = 'main', ?string $commitSha = null): string
     {
-        $zipUrl = "https://github.com/{$repo}/archive/refs/heads/{$branch}.zip";
+        if (is_string($commitSha) && preg_match('/^[a-f0-9]{7,40}$/i', trim($commitSha))) {
+            return "https://github.com/{$repo}/archive/".trim($commitSha).'.zip';
+        }
+
+        return "https://github.com/{$repo}/archive/refs/heads/{$branch}.zip";
+    }
+
+    /**
+     * Cek kesiapan sistem sebelum menimpa berkas atau menjalankan migrasi.
+     */
+    public function runPreflightChecks(): void
+    {
+        if (! class_exists(ZipArchive::class)) {
+            throw new Exception('Ekstensi PHP ZipArchive tidak aktif di server.');
+        }
+
+        $pathsToVerify = [
+            'Root Aplikasi' => base_path(),
+            'Folder Public' => public_path(),
+            'Folder Storage' => storage_path('app'),
+        ];
+
+        foreach ($this->resolveExternalPublicPaths() as $extPath) {
+            $pathsToVerify['Document Root Hosting ('.$extPath.')'] = $extPath;
+        }
+
+        foreach ($pathsToVerify as $label => $path) {
+            if (! is_writable($path)) {
+                throw new Exception("Izin tulis ditolak pada {$label}: {$path}");
+            }
+        }
+    }
+
+    public function acquireUpdateLock(?int $userId, ?string $targetSha = null): void
+    {
+        Cache::put(self::UPDATE_LOCK_CACHE_KEY, [
+            'user_id' => $userId,
+            'target_sha' => $targetSha,
+            'started_at' => now()->toIso8601String(),
+        ], now()->addMinutes(5));
+    }
+
+    public function releaseUpdateLock(): void
+    {
+        Cache::forget(self::UPDATE_LOCK_CACHE_KEY);
+    }
+
+    public function getActiveUpdateLock(): ?array
+    {
+        $lock = Cache::get(self::UPDATE_LOCK_CACHE_KEY);
+
+        return is_array($lock) ? $lock : null;
+    }
+
+    public function recordUpdateHistory(?string $fromSha, ?string $toSha, string $branch, string $status, ?string $note = null, ?int $actorId = null): void
+    {
+        $raw = Setting::where('key', 'system_update_history')->value('value');
+        $history = is_string($raw) ? (json_decode($raw, true) ?: []) : [];
+
+        array_unshift($history, [
+            'from_sha' => $fromSha ? substr($fromSha, 0, 7) : null,
+            'to_sha' => $toSha ? substr($toSha, 0, 7) : null,
+            'branch' => $branch,
+            'status' => $status,
+            'note' => $note,
+            'actor_id' => $actorId,
+            'at' => now()->toIso8601String(),
+        ]);
+
+        Setting::updateOrCreate(
+            ['key' => 'system_update_history'],
+            ['value' => json_encode(array_slice($history, 0, 5))]
+        );
+    }
+
+    /**
+     * Tahap 1: Unduh file ZIP dari GitHub (mendukung commit spesifik maupun branch HEAD)
+     */
+    public function downloadUpdate($repo, $branch = 'main', ?string $commitSha = null)
+    {
+        $zipUrl = $this->resolveDownloadUrl((string) $repo, (string) $branch, $commitSha);
 
         $response = Http::withHeaders([
             'User-Agent' => 'ERP-Update-System',
@@ -80,6 +205,20 @@ class UpdateService
             }
             throw new Exception('Gagal mengunduh file update dari GitHub (HTTP '.$response->status().').');
         }
+
+        if (! File::exists($this->tempZipPath) || File::size($this->tempZipPath) < 100) {
+            if (File::exists($this->tempZipPath)) {
+                File::delete($this->tempZipPath);
+            }
+            throw new Exception('Berkas ZIP pembaruan kosong atau rusak.');
+        }
+
+        $zip = new ZipArchive;
+        if ($zip->open($this->tempZipPath) !== true) {
+            File::delete($this->tempZipPath);
+            throw new Exception('Berkas ZIP pembaruan tidak valid atau korup.');
+        }
+        $zip->close();
 
         return true;
     }

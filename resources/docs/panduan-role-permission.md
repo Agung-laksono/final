@@ -7,6 +7,73 @@ Dokumen ini berisi panduan peran (role) bawaan dari `RolePermissionSeeder`, desk
 
 ---
 
+## Visualisasi Alur Role, Mode Usaha & Redirect Login
+
+### 1. Bagaimana Sistem Menentukan Hak Akses & Halaman Awal Setelah Login
+
+```mermaid
+flowchart TD
+    classDef admin fill:#1e293b,stroke:#0f172a,stroke-width:2px,color:#f8fafc
+    classDef mode fill:#334155,stroke:#f59e0b,stroke-width:2px,color:#fff
+    classDef sales fill:#ea580c,stroke:#c2410c,stroke-width:2px,color:#fff
+    classDef gudang fill:#0284c7,stroke:#0369a1,stroke-width:2px,color:#fff
+    classDef purchase fill:#059669,stroke:#047857,stroke-width:2px,color:#ecfdf5
+    classDef prod fill:#b45309,stroke:#92400e,stroke-width:2px,color:#fffbeb
+    classDef finance fill:#9333ea,stroke:#7e22ce,stroke-width:2px,color:#faf5ff
+
+    L(["User Berhasil Login"]):::admin --> M{"Cek Mode Usaha & Role"}:::mode
+
+    M -- "Mode Solo / Super Admin / Manager" --> D1["/dashboard — Kokpit Operasional"]:::admin
+    M -- "Multi-Divisi di Mode Tim / +1" --> D2["/dashboard — Staff Workbench Lintas Tugas"]:::admin
+    M -- "1 Divisi Spesifik di Mode Tim / +1" --> S{"Divisi Tunggal"}:::mode
+
+    S -- "Kepala / Staf Sales" --> R1["/sales/orders"]:::sales
+    S -- "Kepala / Staf Purchasing" --> R2["/purchase/orders"]:::purchase
+    S -- "Kepala / Staf Gudang / PPIC / Fulfillment" --> R3["/inventory/items"]:::gudang
+    S -- "Kepala / Staf Produksi" --> R4["/production/orders"]:::prod
+    S -- "Kepala / Staf Finance" --> R5["/finance/inbox atau /finance/dashboard"]:::finance
+    S -- "Marketing" --> D2
+```
+
+### 2. Alur Tanggung Jawab & Handoff Antar-Role (Mode Tim)
+
+```mermaid
+flowchart TD
+    classDef admin fill:#1e293b,stroke:#0f172a,stroke-width:2px,color:#f8fafc
+    classDef sales fill:#ea580c,stroke:#c2410c,stroke-width:2px,color:#fff
+    classDef gudang fill:#0284c7,stroke:#0369a1,stroke-width:2px,color:#fff
+    classDef purchase fill:#059669,stroke:#047857,stroke-width:2px,color:#ecfdf5
+    classDef prod fill:#b45309,stroke:#92400e,stroke-width:2px,color:#fffbeb
+    classDef finance fill:#9333ea,stroke:#7e22ce,stroke-width:2px,color:#faf5ff
+    classDef decision fill:#334155,stroke:#f59e0b,stroke-width:2px,color:#fff
+
+    S1["Staf Sales: Input Customer, Quotation, SO & Bukti Bayar"]:::sales --> S2{"Kepala Sales: ACC SO via sales.approve.update"}:::decision
+    S2 -- "Disetujui" --> G1{"Staf Gudang Fulfillment: Cek Stok ATP"}:::decision
+
+    G1 -- "Stok Tersedia" --> G4["Staf Gudang Fulfillment: Packing & Kirim Penjualan"]:::gudang
+    G1 -- "Defisit Stok" --> G2["Kepala Gudang / PPIC: Routing di /inventory/requests"]:::gudang
+
+    G2 -- "Rute Beli" --> P1["Staf Purchasing: Buat PO & Data Vendor"]:::purchase
+    P1 --> P2["Kepala Purchasing: ACC & Merge PO via purchase.approve.*"]:::purchase
+    P2 --> G3["Kepala / Staf Gudang: Alokasi Kedatangan & Penerimaan QC"]:::gudang
+
+    G2 -- "Rute Produksi" --> R1["Kepala Produksi: Kelola BOM & Terbitkan SPK/WO"]:::prod
+    R1 --> GF["Gudang Fulfillment: Pemenuhan Bahan Baku Produksi"]:::gudang
+    GF --> R2["Staf Produksi: Eksekusi & Update Progres WO"]:::prod
+    R2 --> G3
+
+    G3 -- "Barang Masuk Gudang" --> G4
+
+    S1 -. "Bukti Pembayaran Pelanggan" .-> F1["Kepala Finance: Validasi Uang Masuk via sales.payment.validate"]:::finance
+    P2 -. "Tagihan PO / SPK Maklon" .-> F2["Kepala Finance: ACC & Bayar Hutang di /finance/payables"]:::finance
+    F2 --> F3["Staf Finance: Catat Buku Besar, Mutasi Kas & Inbox"]:::finance
+```
+
+> [!TIP]
+> **Pola Perbedaan Kepala vs Staf:** Pada hampir semua divisi, **Staf** bertugas membuat dan memperbarui data operasional harian (tanpa hak hapus dan tanpa hak ACC/validasi final), sedangkan **Kepala Divisi** memegang kendali **Approval (`ACC`)**, penggabungan/pembatalan (`merge`/`void`), validasi finansial, serta penghapusan data.
+
+---
+
 ## 1. Manajemen Eksekutif
 
 ### Super Admin

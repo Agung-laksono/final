@@ -63,10 +63,14 @@ new class extends Component {
     
     public $salesOrderPrefix = 'ODM-';
     public $updateCheckResult = null;
+    public $selectedCommitSha = '';
+    public $updateHistory = [];
     public $isUpdating = false;
+    public $showUpdateOverlay = false;
     public $updatePhase = 0;
     public $updateProgress = 0;
     public $updatePhaseText = '';
+    public $updateLogs = [];
     public $updateError = null;
 
     public function mount() {
@@ -109,6 +113,14 @@ new class extends Component {
             $this->fetchBranches();
             $this->checkSystemUpdate(true);
         }
+
+        $this->loadUpdateHistory();
+    }
+
+    public function loadUpdateHistory(): void
+    {
+        $raw = \App\Models\Setting::where('key', 'system_update_history')->value('value');
+        $this->updateHistory = is_string($raw) ? (json_decode($raw, true) ?: []) : [];
     }
 
     public function hasUnsavedChanges() {
@@ -217,6 +229,11 @@ new class extends Component {
             
             if ($result['status'] === 'success') {
                 $this->updateCheckResult = $result;
+                $commits = $result['commits'] ?? [];
+                $availableShas = collect($commits)->pluck('sha')->all();
+                if (empty($this->selectedCommitSha) || !in_array($this->selectedCommitSha, $availableShas, true)) {
+                    $this->selectedCommitSha = $result['commit_sha'] ?? ($commits[0]['sha'] ?? '');
+                }
                 if (!$quiet) \Flux::toast('Pengecekan update berhasil.', variant: 'success');
             } else {
                 if (!$quiet) \Flux::toast($result['message'], variant: 'danger');
@@ -226,62 +243,132 @@ new class extends Component {
         }
     }
 
+    private function appendUpdateLog(string $message, string $status = 'info'): void
+    {
+        $this->updateLogs[] = [
+            'time' => now()->timezone('Asia/Jakarta')->format('H:i:s'),
+            'message' => $message,
+            'status' => $status,
+        ];
+    }
+
+    public function dismissUpdateOverlay(): void
+    {
+        if ($this->isUpdating) {
+            return;
+        }
+
+        $this->showUpdateOverlay = false;
+        $this->updatePhase = 0;
+        $this->updateProgress = 0;
+        $this->updatePhaseText = '';
+        $this->updateError = null;
+    }
+
     public function startStepUpdate()
     {
-        if (empty($this->githubRepo)) return;
+        if (empty($this->githubRepo) || $this->isUpdating) {
+            return;
+        }
+
+        $targetSha = trim((string) ($this->selectedCommitSha ?: ($this->updateCheckResult['commit_sha'] ?? '')));
+        $updateService = app(\App\Services\UpdateService::class);
+
+        $this->showUpdateOverlay = true;
         $this->isUpdating = true;
         $this->updateError = null;
+        $this->updateLogs = [];
         $this->updatePhase = 1;
-        $this->updateProgress = 20;
-        $this->updatePhaseText = 'Fase 1/4: Membuat cadangan (backup) database & file sistem...';
-        
+        $this->updateProgress = 15;
+        $shortSha = $targetSha !== '' ? substr($targetSha, 0, 7) : $this->githubBranch;
+        $this->updatePhaseText = "Fase 1/4: Cek kesiapan server & backup data (Target: {$shortSha})...";
+        $this->appendUpdateLog("Memulai pembaruan ke target {$shortSha} (branch {$this->githubBranch}).");
+        $this->appendUpdateLog('Mengunci akses pengguna lain selama proses pembaruan...');
+
+        $updateService->acquireUpdateLock(auth()->id(), $targetSha ?: null);
+
         $this->dispatch('run-update-step', step: 1);
     }
 
     public function executeUpdateStep($step)
     {
-        try {
-            $updateService = app(\App\Services\UpdateService::class);
+        $updateService = app(\App\Services\UpdateService::class);
+        $targetSha = trim((string) ($this->selectedCommitSha ?: ($this->updateCheckResult['commit_sha'] ?? '')));
+        $shortSha = $targetSha !== '' ? substr($targetSha, 0, 7) : $this->githubBranch;
+        $localSha = $this->updateCheckResult['local_sha'] ?? $updateService->getLocalSha();
 
+        try {
             if ($step == 1) {
-                // 1. Backup
+                $updateService->runPreflightChecks();
+                $this->appendUpdateLog('Pre-flight check lolos (ZipArchive & izin tulis direktori siap).', 'success');
+
                 $this->createBackup();
+                $this->appendUpdateLog('Cadangan database & storage selesai dibuat.', 'success');
+
                 $this->updatePhase = 2;
                 $this->updateProgress = 45;
-                $this->updatePhaseText = 'Fase 2/4: Mengunduh paket kode terbaru dari GitHub (' . $this->githubBranch . ')...';
+                $this->updatePhaseText = "Fase 2/4: Mengunduh paket kode GitHub ({$shortSha})...";
+                $this->appendUpdateLog("Mengunduh paket arsip {$shortSha} dari GitHub...");
                 $this->dispatch('run-update-step', step: 2);
             } elseif ($step == 2) {
-                // 2. Download
-                $updateService->downloadUpdate($this->githubRepo, $this->githubBranch);
+                $updateService->downloadUpdate($this->githubRepo, $this->githubBranch, $targetSha ?: null);
+                $this->appendUpdateLog("Paket kode {$shortSha} berhasil diunduh & diverifikasi.", 'success');
+
                 $this->updatePhase = 3;
                 $this->updateProgress = 70;
-                $this->updatePhaseText = 'Fase 3/4: Mengekstrak dan menimpa berkas sistem...';
+                $this->updatePhaseText = 'Fase 3/4: Mengekstrak & menyinkronkan berkas aplikasi serta aset web...';
+                $this->appendUpdateLog('Mengekstrak dan mengganti berkas aplikasi & aset public...');
                 $this->dispatch('run-update-step', step: 3);
             } elseif ($step == 3) {
-                // 3. Extract & Copy
                 $updateService->extractAndApplyUpdate();
+                $this->appendUpdateLog('Berkas sistem & aset build berhasil dipasang.', 'success');
+
                 $this->updatePhase = 4;
                 $this->updateProgress = 90;
-                $this->updatePhaseText = 'Fase 4/4: Memperbarui skema database & membersihkan cache...';
+                $this->updatePhaseText = 'Fase 4/4: Migrasi database, seeder sistem & bersihkan cache...';
+                $this->appendUpdateLog('Menjalankan migrasi database & reset cache aplikasi...');
                 $this->dispatch('run-update-step', step: 4);
             } elseif ($step == 4) {
-                // 4. Finalize
-                $latestSha = $this->updateCheckResult['commit_sha'] ?? null;
-                $updateService->finalizeUpdate($latestSha);
+                $updateService->finalizeUpdate($targetSha ?: null);
+                $updateService->recordUpdateHistory(
+                    $localSha,
+                    $targetSha ?: null,
+                    $this->githubBranch,
+                    'success',
+                    collect($this->updateCheckResult['commits'] ?? [])->firstWhere('sha', $targetSha)['title'] ?? null,
+                    auth()->id()
+                );
+                $updateService->releaseUpdateLock();
+                $this->loadUpdateHistory();
+
+                $this->appendUpdateLog("Pembaruan ke {$shortSha} selesai! Memuat ulang aplikasi...", 'success');
                 $this->updatePhase = 5;
                 $this->updateProgress = 100;
-                $this->updatePhaseText = 'Pembaruan Berhasil! Memuat ulang sistem...';
+                $this->updatePhaseText = "Pembaruan Berhasil ({$shortSha})! Memuat ulang sistem...";
                 $this->isUpdating = false;
-                
-                \Flux::toast('Sistem berhasil diperbarui ke versi terbaru!', variant: 'success');
-                $this->js('setTimeout(() => window.location.reload(), 2500)');
+
+                \Flux::toast('Sistem berhasil diperbarui!', variant: 'success');
+                $this->js('window.onbeforeunload = null; setTimeout(() => window.location.reload(), 2000);');
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            $updateService->releaseUpdateLock();
+            $updateService->recordUpdateHistory(
+                $localSha,
+                $targetSha ?: null,
+                $this->githubBranch,
+                'failed',
+                $e->getMessage(),
+                auth()->id()
+            );
+            $this->loadUpdateHistory();
+
             $this->isUpdating = false;
-            $this->updatePhase = 0;
-            $this->updateProgress = 0;
+            $this->showUpdateOverlay = true;
             $this->updateError = $e->getMessage();
+            $this->updatePhaseText = 'Pembaruan Dihentikan karena Terjadi Kesalahan';
+            $this->appendUpdateLog('Error: ' . $e->getMessage(), 'error');
             \Flux::toast('Gagal Update: ' . $e->getMessage(), variant: 'danger');
+            $this->js('window.onbeforeunload = null;');
         }
     }
 
@@ -858,113 +945,148 @@ new class extends Component {
                                     <flux:button wire:click="checkSystemUpdate" variant="primary">Cek Pembaruan</flux:button>
                                 </div>
                             @else
+                                @php
+                                    $recentCommits = $updateCheckResult['commits'] ?? [];
+                                    $activeCommit = collect($recentCommits)->firstWhere('sha', $selectedCommitSha) ?? ($recentCommits[0] ?? null);
+                                    $isSelectedInstalled = $activeCommit ? !empty($activeCommit['is_installed']) : !empty($updateCheckResult['is_up_to_date']);
+                                    $isSelectedLatest = $activeCommit && !empty($recentCommits[0]['sha']) && $activeCommit['sha'] === $recentCommits[0]['sha'];
+                                    $actionButtonLabel = $isSelectedInstalled
+                                        ? 'Pasang Ulang Versi Ini'
+                                        : ($isSelectedLatest ? 'Perbarui ke Versi Terbaru' : 'Pasang / Rollback ke Commit Ini');
+                                @endphp
+
                                 <div class="space-y-4">
-                                    @if(!empty($updateCheckResult['is_up_to_date']))
-                                        {{-- UP TO DATE STATE --}}
-                                        <div class="flex items-start justify-between">
-                                            <div>
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div>
+                                            @if(!empty($updateCheckResult['is_up_to_date']))
                                                 <h4 class="font-bold text-zinc-900 dark:text-white flex items-center gap-2">
                                                     <flux:icon.check-circle class="w-5 h-5 text-emerald-500" /> Sistem Sudah Versi Terbaru
                                                 </h4>
-                                                <p class="text-xs text-zinc-500 mt-1">Aplikasi Anda menggunakan versi kode mutakhir dari branch <span class="font-semibold text-zinc-700 dark:text-zinc-300">{{ $githubBranch }}</span>.</p>
-                                            </div>
-                                            <flux:button wire:click="checkSystemUpdate" variant="subtle" size="sm" icon="arrow-path">Cek Ulang</flux:button>
-                                        </div>
-                                        
-                                        <div class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/50 rounded-lg p-3.5 font-mono text-xs text-emerald-900 dark:text-emerald-300">
-                                            <div class="mb-1 truncate font-semibold">
-                                                Commit SHA Terpasang: {{ substr($updateCheckResult['commit_sha'], 0, 7) }}
-                                            </div>
-                                            <div class="truncate text-emerald-700 dark:text-emerald-400">
-                                                Pesan Commit: "{{ $updateCheckResult['commit_message'] }}"
-                                            </div>
-                                            <div class="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1">
-                                                Tanggal: {{ \Carbon\Carbon::parse($updateCheckResult['date'])->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
-                                            </div>
-                                        </div>
-                                    @else
-                                        {{-- UPDATE AVAILABLE STATE --}}
-                                        <div class="flex items-start justify-between">
-                                            <div>
-                                                <h4 class="font-bold text-zinc-900 dark:text-white flex items-center gap-2">
-                                                    <flux:icon.arrow-path class="w-5 h-5 text-indigo-500 animate-spin" /> Pembaruan Ditemukan!
-                                                </h4>
-                                                <p class="text-sm text-zinc-500 mt-1">Commit terbaru di repository Anda:</p>
-                                            </div>
-                                            <flux:button wire:click="checkSystemUpdate" variant="subtle" size="sm" icon="arrow-path">Cek Ulang</flux:button>
-                                        </div>
-                                        
-                                        <div class="bg-zinc-50 dark:bg-zinc-800 rounded-md p-4 border border-zinc-100 dark:border-zinc-700 font-mono text-sm">
-                                            <div class="text-zinc-600 dark:text-zinc-400 mb-2 truncate">
-                                                <span class="font-semibold">Pesan:</span> "{{ $updateCheckResult['commit_message'] }}"
-                                            </div>
-                                            <div class="text-zinc-500 text-xs">
-                                                <span class="font-semibold">SHA Terbaru:</span> {{ substr($updateCheckResult['commit_sha'], 0, 7) }} &bull; 
-                                                <span class="font-semibold">Tanggal:</span> {{ \Carbon\Carbon::parse($updateCheckResult['date'])->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
-                                            </div>
-                                        </div>
-
-                                        <div x-data="{
-                                            init() {
-                                                Livewire.on('run-update-step', (data) => {
-                                                    setTimeout(() => {
-                                                        $wire.executeUpdateStep(data.step);
-                                                    }, 500);
-                                                });
-                                            }
-                                        }">
-                                            @if($isUpdating || $updatePhase > 0)
-                                                <div class="space-y-4 bg-zinc-50 dark:bg-zinc-800 p-5 rounded-lg border border-zinc-200 dark:border-zinc-700">
-                                                    <div class="flex items-center justify-between">
-                                                        <div class="flex items-center gap-2.5">
-                                                            @if($updatePhase < 5)
-                                                                <svg class="animate-spin h-5 w-5 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                                                </svg>
-                                                            @else
-                                                                <flux:icon.check-circle class="w-5 h-5 text-emerald-500" />
-                                                            @endif
-                                                            <span class="font-bold text-sm text-zinc-900 dark:text-white">{{ $updatePhaseText }}</span>
-                                                        </div>
-                                                        <span class="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-sm">{{ $updateProgress }}%</span>
-                                                    </div>
-
-                                                    <!-- Progress Bar -->
-                                                    <div class="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-3 overflow-hidden shadow-inner">
-                                                        <div class="bg-gradient-to-r from-indigo-500 to-emerald-500 h-full rounded-full transition-all duration-500 ease-out" 
-                                                             style="width: {{ $updateProgress }}%"></div>
-                                                    </div>
-
-                                                    <!-- Stepper indicators -->
-                                                    <div class="grid grid-cols-4 gap-2 pt-2 text-[11px] font-medium text-center">
-                                                        <div class="{{ $updatePhase >= 1 ? 'text-indigo-600 font-bold' : 'text-zinc-400' }}">1. Backup Data</div>
-                                                        <div class="{{ $updatePhase >= 2 ? 'text-indigo-600 font-bold' : 'text-zinc-400' }}">2. Unduh ZIP</div>
-                                                        <div class="{{ $updatePhase >= 3 ? 'text-indigo-600 font-bold' : 'text-zinc-400' }}">3. Pasang Berkas</div>
-                                                        <div class="{{ $updatePhase >= 4 ? ($updatePhase == 5 ? 'text-emerald-600 font-bold' : 'text-indigo-600 font-bold') : 'text-zinc-400' }}">4. Migrasi DB</div>
-                                                    </div>
-                                                </div>
+                                                <p class="text-xs text-zinc-500 mt-1">
+                                                    Branch <span class="font-semibold text-zinc-700 dark:text-zinc-300">{{ $githubBranch }}</span>. Anda tetap dapat memilih commit lain di bawah untuk memasang ulang atau rollback.
+                                                </p>
                                             @else
-                                                <div class="pt-2 border-t border-zinc-200 dark:border-zinc-700 flex justify-end">
-                                                    <flux:button 
-                                                        wire:click="startStepUpdate" 
-                                                        wire:confirm="PERINGATAN: Sistem akan menimpa (replace) source code dengan versi terbaru dari GitHub. Pastikan tidak ada perubahan kode manual di server. Lanjutkan?"
-                                                        variant="primary" 
-                                                        icon="arrow-down-tray"
-                                                    >
-                                                        Perbarui Sekarang
-                                                    </flux:button>
-                                                </div>
+                                                <h4 class="font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                                                    <flux:icon.sparkles class="w-5 h-5 text-indigo-500" /> Pembaruan Tersedia!
+                                                </h4>
+                                                <p class="text-xs text-zinc-500 mt-1">
+                                                    Pilih salah satu dari {{ count($recentCommits) }} commit terakhir di branch <span class="font-semibold text-zinc-700 dark:text-zinc-300">{{ $githubBranch }}</span> untuk dipasang.
+                                                </p>
                                             @endif
+                                        </div>
+                                        <flux:button wire:click="checkSystemUpdate" variant="subtle" size="sm" icon="arrow-path" class="shrink-0">Cek Ulang</flux:button>
+                                    </div>
 
-                                            @if($updateError && !$isUpdating)
-                                                <div class="mt-3 p-4 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-xs">
-                                                    <div class="font-bold mb-1 flex items-center gap-1.5">
-                                                        <flux:icon.exclamation-triangle class="w-4 h-4" /> Proses Pembaruan Gagal
+                                    {{-- Daftar 2–4 Commit Terakhir yang Bisa Dipilih --}}
+                                    <div class="space-y-2" role="radiogroup" aria-label="Pilih Commit Pembaruan">
+                                        @forelse($recentCommits as $idx => $commit)
+                                            @php
+                                                $isSelected = $selectedCommitSha === $commit['sha'];
+                                            @endphp
+                                            <label
+                                                wire:key="commit-option-{{ $commit['sha'] }}"
+                                                class="flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer {{ $isSelected ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30 ring-1 ring-indigo-500/30' : 'border-zinc-200 dark:border-zinc-700/80 hover:border-zinc-300 dark:hover:border-zinc-600 bg-zinc-50/60 dark:bg-zinc-800/40' }}"
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="selectedCommitSha"
+                                                    wire:model.live="selectedCommitSha"
+                                                    value="{{ $commit['sha'] }}"
+                                                    class="mt-1 text-indigo-600 focus:ring-indigo-500"
+                                                />
+                                                <div class="flex-1 min-w-0">
+                                                    <div class="flex items-center flex-wrap gap-1.5">
+                                                        <span class="px-1.5 py-0.5 rounded bg-zinc-200/80 dark:bg-zinc-700 font-mono text-[11px] font-bold text-zinc-800 dark:text-zinc-200">
+                                                            {{ $commit['short_sha'] }}
+                                                        </span>
+                                                        @if($idx === 0)
+                                                            <span class="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold uppercase tracking-wide">Terbaru</span>
+                                                        @endif
+                                                        @if(!empty($commit['is_installed']))
+                                                            <span class="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wide">Terpasang</span>
+                                                        @endif
+                                                        <span class="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                                                            {{ $commit['title'] }}
+                                                        </span>
                                                     </div>
-                                                    <div>{{ $updateError }}</div>
+                                                    <div class="mt-1 flex items-center flex-wrap gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                        <span>{{ $commit['author'] }}</span>
+                                                        <span>&bull;</span>
+                                                        <span>{{ $commit['date'] ? \Carbon\Carbon::parse($commit['date'])->timezone('Asia/Jakarta')->format('d M Y H:i') . ' WIB' : '-' }}</span>
+                                                        @if(!empty($commit['url']))
+                                                            <a href="{{ $commit['url'] }}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5" @click.stop>
+                                                                Lihat di GitHub
+                                                            </a>
+                                                        @endif
+                                                    </div>
                                                 </div>
-                                            @endif
+                                            </label>
+                                        @empty
+                                            <div class="bg-zinc-50 dark:bg-zinc-800 rounded-md p-4 border border-zinc-100 dark:border-zinc-700 font-mono text-sm">
+                                                <div class="text-zinc-600 dark:text-zinc-400 mb-2 truncate">
+                                                    <span class="font-semibold">Pesan:</span> "{{ $updateCheckResult['commit_message'] }}"
+                                                </div>
+                                                <div class="text-zinc-500 text-xs">
+                                                    <span class="font-semibold">SHA Terbaru:</span> {{ substr($updateCheckResult['commit_sha'], 0, 7) }} &bull;
+                                                    <span class="font-semibold">Tanggal:</span> {{ \Carbon\Carbon::parse($updateCheckResult['date'])->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                                                </div>
+                                            </div>
+                                        @endforelse
+                                    </div>
+
+                                    {{-- Stepper Listener & Tombol Eksekusi --}}
+                                    <div x-data="{
+                                        init() {
+                                            Livewire.on('run-update-step', (data) => {
+                                                setTimeout(() => {
+                                                    $wire.executeUpdateStep(data.step);
+                                                }, 450);
+                                            });
+                                        }
+                                    }">
+                                        <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div class="text-xs text-zinc-500 dark:text-zinc-400">
+                                                Target: <span class="font-mono font-bold text-zinc-800 dark:text-zinc-200">{{ $activeCommit['short_sha'] ?? substr($selectedCommitSha ?: ($updateCheckResult['commit_sha'] ?? ''), 0, 7) }}</span>
+                                                &bull; Layar terkunci penuh selama proses berjalan.
+                                            </div>
+                                            <flux:button
+                                                wire:click="startStepUpdate"
+                                                wire:confirm="PERINGATAN: Sistem akan mengunci layar penuh, membuat backup otomatis, dan memasang kode commit {{ $activeCommit['short_sha'] ?? '' }} dari GitHub. Lanjutkan?"
+                                                variant="{{ $isSelectedLatest && !$isSelectedInstalled ? 'primary' : 'outline' }}"
+                                                icon="arrow-down-tray"
+                                                class="shrink-0"
+                                            >
+                                                {{ $actionButtonLabel }}
+                                            </flux:button>
+                                        </div>
+
+                                        @if($updateError && !$showUpdateOverlay)
+                                            <div class="mt-3 p-4 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-xs">
+                                                <div class="font-bold mb-1 flex items-center gap-1.5">
+                                                    <flux:icon.exclamation-triangle class="w-4 h-4" /> Proses Pembaruan Gagal
+                                                </div>
+                                                <div>{{ $updateError }}</div>
+                                            </div>
+                                        @endif
+                                    </div>
+
+                                    @if(count($updateHistory) > 0)
+                                        <div class="pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                                            <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Riwayat Pembaruan Terakhir</div>
+                                            <div class="space-y-1.5">
+                                                @foreach(array_slice($updateHistory, 0, 3) as $hist)
+                                                    <div class="flex items-center justify-between text-xs bg-zinc-50 dark:bg-zinc-800/50 px-3 py-1.5 rounded-lg border border-zinc-200/70 dark:border-zinc-700/60">
+                                                        <div class="flex items-center gap-2 min-w-0">
+                                                            <span class="w-2 h-2 rounded-full shrink-0 {{ ($hist['status'] ?? '') === 'success' ? 'bg-emerald-500' : 'bg-rose-500' }}"></span>
+                                                            <span class="font-mono font-semibold text-zinc-700 dark:text-zinc-200">{{ ($hist['from_sha'] ?? '?') . ' -> ' . ($hist['to_sha'] ?? '?') }}</span>
+                                                            @if(!empty($hist['note']))
+                                                                <span class="text-zinc-500 truncate">{{ $hist['note'] }}</span>
+                                                            @endif
+                                                        </div>
+                                                        <span class="text-[11px] text-zinc-400 shrink-0 ml-2">{{ !empty($hist['at']) ? \Carbon\Carbon::parse($hist['at'])->timezone('Asia/Jakarta')->format('d M H:i') : '' }}</span>
+                                                    </div>
+                                                @endforeach
+                                            </div>
                                         </div>
                                     @endif
                                 </div>
@@ -1302,4 +1424,146 @@ new class extends Component {
 
             </div>
 </div>
+
+    {{-- FULL-SCREEN LOCKED SYSTEM UPDATE OVERLAY --}}
+    @if($showUpdateOverlay)
+        <div
+            id="system-update-lock-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Proses Pembaruan Sistem Terkunci"
+            x-data="{
+                beforeUnloadHandler: null,
+                init() {
+                    document.body.style.overflow = 'hidden';
+                    this.beforeUnloadHandler = (e) => {
+                        if ($wire.isUpdating) {
+                            e.preventDefault();
+                            e.returnValue = 'Pembaruan sistem sedang berlangsung. Jangan tutup halaman ini.';
+                            return e.returnValue;
+                        }
+                    };
+                    window.addEventListener('beforeunload', this.beforeUnloadHandler);
+                },
+                destroy() {
+                    document.body.style.removeProperty('overflow');
+                    if (this.beforeUnloadHandler) {
+                        window.removeEventListener('beforeunload', this.beforeUnloadHandler);
+                        this.beforeUnloadHandler = null;
+                    }
+                }
+            }"
+            @keydown.window="
+                if ($wire.isUpdating && ($event.key === 'Escape' || $event.key === 'F5' || (($event.metaKey || $event.ctrlKey) && $event.key.toLowerCase() === 'r'))) {
+                    $event.preventDefault();
+                    $event.stopPropagation();
+                }
+            "
+            class="fixed inset-0 z-[99999] bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 select-none"
+        >
+            <div class="w-full max-w-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
+                {{-- Overlay Header --}}
+                <div class="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 {{ $updateError ? 'bg-rose-50/70 dark:bg-rose-950/30' : ($updatePhase === 5 ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-indigo-50/70 dark:bg-indigo-950/30') }}">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 {{ $updateError ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300' : ($updatePhase === 5 ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300' : 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300') }}">
+                            @if($updateError)
+                                <flux:icon.exclamation-triangle class="w-6 h-6" />
+                            @elseif($updatePhase === 5)
+                                <flux:icon.check-circle class="w-6 h-6" />
+                            @else
+                                <flux:icon.lock-closed class="w-6 h-6 animate-pulse" />
+                            @endif
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-white truncate">
+                                {{ $updateError ? 'Pembaruan Sistem Gagal' : ($updatePhase === 5 ? 'Pembaruan Sistem Selesai' : 'Pembaruan Sistem Sedang Berlangsung') }}
+                            </h3>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                                @if($isUpdating)
+                                    Akses layar terkunci &bull; Jangan tutup atau muat ulang browser hingga selesai.
+                                @elseif($updatePhase === 5)
+                                    Kunci sistem dibuka &bull; Halaman akan dimuat ulang otomatis...
+                                @else
+                                    Pembaruan dihentikan dan akses pengguna lain telah dipulihkan.
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="text-right shrink-0">
+                        <span class="font-mono text-2xl font-black {{ $updateError ? 'text-rose-600 dark:text-rose-400' : ($updatePhase === 5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400') }}">
+                            {{ $updateProgress }}%
+                        </span>
+                    </div>
+                </div>
+
+                {{-- Overlay Body --}}
+                <div class="p-6 space-y-5">
+                    {{-- Progress Bar & Current Phase --}}
+                    <div>
+                        <div class="flex items-center justify-between text-xs font-semibold mb-2">
+                            <span class="text-zinc-700 dark:text-zinc-200">{{ $updatePhaseText }}</span>
+                            <span class="font-mono text-zinc-400">SHA: {{ substr($selectedCommitSha ?: ($updateCheckResult['commit_sha'] ?? ''), 0, 7) }}</span>
+                        </div>
+                        <div class="w-full h-3.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden shadow-inner">
+                            <div
+                                class="h-full rounded-full transition-all duration-500 ease-out {{ $updateError ? 'bg-rose-500' : 'bg-gradient-to-r from-indigo-500 via-sky-500 to-emerald-500' }}"
+                                style="width: {{ $updateProgress }}%"
+                            ></div>
+                        </div>
+                    </div>
+
+                    {{-- 4 Phase Stepper --}}
+                    @php
+                        $phases = [
+                            1 => 'Backup Data',
+                            2 => 'Unduh GitHub ZIP',
+                            3 => 'Pasang Berkas & Aset',
+                            4 => 'Migrasi & Cache',
+                        ];
+                    @endphp
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        @foreach($phases as $num => $label)
+                            @php
+                                $done = $updatePhase > $num || $updatePhase === 5;
+                                $active = $updatePhase === $num && $isUpdating;
+                            @endphp
+                            <div class="px-3 py-2.5 rounded-xl border text-xs flex items-center gap-2 {{ $done ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 font-semibold' : ($active ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-semibold' : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800 text-zinc-400') }}">
+                                @if($done)
+                                    <flux:icon.check-circle class="w-4 h-4 shrink-0 text-emerald-500" />
+                                @elseif($active)
+                                    <flux:icon.arrow-path class="w-4 h-4 shrink-0 animate-spin text-indigo-500" />
+                                @else
+                                    <span class="w-4 h-4 rounded-full border border-current flex items-center justify-center text-[10px] shrink-0">{{ $num }}</span>
+                                @endif
+                                <span class="truncate">{{ $label }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    {{-- Live Activity Log --}}
+                    <div class="bg-zinc-950 text-zinc-200 rounded-xl p-3.5 border border-zinc-800 font-mono text-xs max-h-48 overflow-y-auto space-y-1.5">
+                        @foreach($updateLogs as $log)
+                            <div class="flex items-start gap-2 leading-relaxed">
+                                <span class="text-zinc-500 shrink-0">[{{ $log['time'] }}]</span>
+                                <span class="{{ ($log['status'] ?? '') === 'success' ? 'text-emerald-400' : (($log['status'] ?? '') === 'error' ? 'text-rose-400' : 'text-zinc-200') }}">
+                                    {{ $log['message'] }}
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    @if($updateError)
+                        <div class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                            <div class="font-bold mb-1">Detail Error:</div>
+                            <div>{{ $updateError }}</div>
+                        </div>
+                        <div class="flex justify-end">
+                            <flux:button wire:click="dismissUpdateOverlay" variant="primary">Tutup & Kembali</flux:button>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
 </x-pages::settings.layout>

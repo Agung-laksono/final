@@ -15,6 +15,7 @@ use Database\Seeders\WorkflowSettingSeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Livewire\Volt\Volt;
 use Modules\CMS\Models\CmsPost;
 use Modules\Finance\Models\FinanceAccount;
@@ -2206,4 +2207,88 @@ test('sales orders table mode keeps body scrollable by resetting kanban viewport
         ->assertSee('syncViewport()', false)
         ->assertSee('resetViewport(', false)
         ->assertDontSee('$cleanup(', false);
+});
+
+test('system update service supports 4 recent commits, SHA downloads, maintenance lock, and full-screen locked overlay', function () {
+    Setting::updateOrCreate(
+        ['key' => 'system_current_sha'],
+        ['value' => '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']
+    );
+
+    Http::fake([
+        'api.github.com/repos/Agung-laksono/final/branches*' => Http::response([
+            ['name' => 'main'],
+        ], 200),
+        'api.github.com/repos/Agung-laksono/final/commits*' => Http::response([
+            [
+                'sha' => '1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                'html_url' => 'https://github.com/Agung-laksono/final/commit/1111111',
+                'commit' => [
+                    'message' => "feat: tambah laporan stok\n\ndeskripsi detail",
+                    'author' => ['name' => 'Agung', 'date' => '2026-12-14T08:00:00Z'],
+                ],
+            ],
+            [
+                'sha' => '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                'html_url' => 'https://github.com/Agung-laksono/final/commit/2222222',
+                'commit' => [
+                    'message' => 'fix: perbaiki scroll table',
+                    'author' => ['name' => 'Agung', 'date' => '2026-12-14T07:00:00Z'],
+                ],
+            ],
+            [
+                'sha' => '3333333ccccccccccccccccccccccccccccccccc',
+                'html_url' => 'https://github.com/Agung-laksono/final/commit/3333333',
+                'commit' => [
+                    'message' => 'chore: rapikan sidebar',
+                    'author' => ['name' => 'Agung', 'date' => '2026-12-14T06:00:00Z'],
+                ],
+            ],
+        ], 200),
+    ]);
+
+    $service = app(UpdateService::class);
+    $check = $service->checkLatestUpdate('Agung-laksono/final', 'main');
+
+    expect($check['status'])->toBe('success')
+        ->and($check['is_up_to_date'])->toBeFalse()
+        ->and($check['commits'])->toHaveCount(3)
+        ->and($check['commits'][0]['short_sha'])->toBe('1111111')
+        ->and($check['commits'][0]['is_installed'])->toBeFalse()
+        ->and($check['commits'][1]['short_sha'])->toBe('2222222')
+        ->and($check['commits'][1]['is_installed'])->toBeTrue()
+        ->and($service->resolveDownloadUrl('Agung-laksono/final', 'main', '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'))
+        ->toBe('https://github.com/Agung-laksono/final/archive/2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.zip')
+        ->and($service->resolveDownloadUrl('Agung-laksono/final', 'main', null))
+        ->toBe('https://github.com/Agung-laksono/final/archive/refs/heads/main.zip');
+
+    $admin = User::factory()->create();
+    $admin->assignRole('Super Admin');
+    $otherUser = User::factory()->create();
+    $otherUser->assignRole('Staf Sales');
+
+    $this->actingAs($admin);
+
+    $component = Volt::test('settings.system')
+        ->assertSee('1111111')
+        ->assertSee('feat: tambah laporan stok')
+        ->assertSee('2222222')
+        ->assertSee('3333333')
+        ->assertDontSee('id="system-update-lock-overlay"', false)
+        ->set('selectedCommitSha', '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+        ->assertSee('Pasang Ulang Versi Ini')
+        ->call('startStepUpdate')
+        ->assertSet('isUpdating', true)
+        ->assertSet('showUpdateOverlay', true)
+        ->assertSee('id="system-update-lock-overlay"', false)
+        ->assertSee('Pembaruan Sistem Sedang Berlangsung')
+        ->assertDispatched('run-update-step', step: 1);
+
+    // Other users receive 503 maintenance lock while update is active, admin still passes
+    $this->actingAs($otherUser)->get(route('dashboard'))->assertStatus(503);
+    $this->actingAs($admin)->get(route('settings.system'))->assertOk();
+
+    // Release lock & verify other user recovers
+    $service->releaseUpdateLock();
+    $this->actingAs($otherUser)->get(route('dashboard'))->assertOk();
 });

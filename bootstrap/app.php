@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\BlockDuringSystemUpdate;
 use App\Http\Middleware\TrackUserActivity;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -26,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(append: [
+            BlockDuringSystemUpdate::class,
             TrackUserActivity::class,
         ]);
 
