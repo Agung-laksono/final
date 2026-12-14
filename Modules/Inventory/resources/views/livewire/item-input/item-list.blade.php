@@ -461,7 +461,10 @@ $delete = function (Item $item) {
                                     </div>
                                     <div class="relative w-10 h-10 rounded-md bg-zinc-100 border border-zinc-200 shrink-0">
                                         @if ($item->image)
-                                            <img src="{{ asset('storage/' . $item->image) }}" loading="lazy" class="w-full h-full object-cover rounded-md">
+                                            <img src="{{ asset('storage/' . $item->image) }}"
+                                                 @click.stop="$dispatch('open-item-gallery', { id: {{ $item->id }}, image: '{{ asset('storage/' . $item->image) }}' })"
+                                                 loading="lazy"
+                                                 class="w-full h-full object-cover rounded-md cursor-zoom-in">
                                         @else
                                             <div class="w-full h-full flex items-center justify-center text-zinc-400 rounded-md">
                                                 <flux:icon.photo class="w-5 h-5" />
@@ -652,14 +655,14 @@ $delete = function (Item $item) {
                                  @load="loaded = true" 
                                  :class="loaded ? 'opacity-100' : 'opacity-0 scale-95'"
                                  :src="activeVariant && activeVariant.image ? activeVariant.image : '{{ asset('storage/' . $item->image) }}'" 
-                                 @click.stop="$dispatch('open-item-gallery', { image: activeVariant && activeVariant.image ? activeVariant.image : '{{ asset('storage/' . $item->image) }}' })"
+                                 @click.stop="$dispatch('open-item-gallery', { id: {{ $item->id }}, image: activeVariant && activeVariant.image ? activeVariant.image : '{{ asset('storage/' . $item->image) }}' })"
                                  loading="lazy" 
                                  decoding="async"
                                  class="w-full h-full object-cover transition-all duration-700 group-hover:scale-110 cursor-zoom-in">
                         @else
                             <img x-show="activeVariant && activeVariant.image" x-cloak
                                  :src="activeVariant ? activeVariant.image : ''"
-                                 @click.stop="$dispatch('open-item-gallery', { image: activeVariant ? activeVariant.image : '' })"
+                                 @click.stop="$dispatch('open-item-gallery', { id: {{ $item->id }}, image: activeVariant ? activeVariant.image : '' })"
                                  class="absolute inset-0 w-full h-full object-cover z-10 transition-all duration-700 cursor-zoom-in">
                                  
                             <div class="w-full h-full flex flex-col items-center justify-center text-zinc-300">
@@ -835,10 +838,13 @@ $delete = function (Item $item) {
 
     {{-- Sisipkan Modal Form dan Detail --}}
     {{-- Modals dipindahkan ke index.blade.php untuk mencegah masalah render saat list di-filter --}}
+    {{-- Payload galeri selalu terbarui setiap kali filter/pencarian/paginasi berubah --}}
+    <div id="item-gallery-payload" class="hidden" data-items="{{ json_encode($galleryItems ?? []) }}"></div>
+
     <!-- Gallery Lightbox Modal -->
-    <div x-data="itemGallery( {{ json_encode($galleryItems ?? []) }} )" 
-         x-show="isOpen" 
-         @open-item-gallery.window="open($event.detail.image)"
+    <div x-data="itemGallery()"
+         x-show="isOpen"
+         @open-item-gallery.window="open($event.detail)"
          @keydown.escape.window="close()"
          @keydown.arrow-left.window="prev()"
          @keydown.arrow-right.window="next()"
@@ -880,7 +886,7 @@ $delete = function (Item $item) {
                  :class="isSwiping ? 'transition-none' : 'transition-transform duration-300 ease-out'"
                  :style="`transform: translateX(calc(-${currentIndex * 100}% + ${touchOffset}px))`">
                  
-                <template x-for="(item, index) in gallery" :key="index">
+                <template x-for="(item, index) in gallery" :key="(item.type || 'item') + '-' + (item.id || index) + '-' + index">
                     <div class="w-full h-full shrink-0 flex items-center justify-center pointer-events-none">
                         <div class="w-full h-full flex flex-col md:flex-row max-w-7xl mx-auto items-center p-2 sm:p-4 md:p-8 gap-2 sm:gap-4 md:gap-8 pb-4 md:pb-8">
                         <!-- Image Container -->
@@ -985,33 +991,72 @@ $delete = function (Item $item) {
     </div>
 
     <script>
-    const registerItemGallery = () => {
-        Alpine.data('itemGallery', (items) => ({
-            isOpen: false,
-            gallery: items || [],
-            currentIndex: 0,
-            touchStartX: 0,
-            touchCurrentX: 0,
-            isSwiping: false,
-            
-            get touchOffset() {
-                return this.isSwiping ? (this.touchCurrentX - this.touchStartX) : 0;
-            },
-            
-            get currentItem() {
-                return this.gallery[this.currentIndex] || null;
-            },
+    (() => {
+        if (window._itemGalleryRegistered) {
+            return;
+        }
+        window._itemGalleryRegistered = true;
 
-            open(imageUrl) {
-                if (this.gallery.length === 0) return;
-                const index = this.gallery.findIndex(item => item.image === imageUrl);
-                this.currentIndex = index !== -1 ? index : 0;
-                this.touchStartX = 0;
-                this.touchCurrentX = 0;
-                this.isSwiping = false;
-                this.isOpen = true;
-                document.body.style.overflow = 'hidden';
-            },
+        const registerItemGallery = () => {
+            if (!window.Alpine) return;
+            Alpine.data('itemGallery', () => ({
+                isOpen: false,
+                gallery: [],
+                currentIndex: 0,
+                touchStartX: 0,
+                touchCurrentX: 0,
+                isSwiping: false,
+
+                init() {
+                    this.syncGallery();
+                },
+
+                syncGallery() {
+                    const el = document.getElementById('item-gallery-payload');
+                    if (!el) {
+                        this.gallery = [];
+                        return;
+                    }
+                    try {
+                        this.gallery = JSON.parse(el.dataset.items || '[]');
+                    } catch (e) {
+                        this.gallery = [];
+                    }
+                },
+
+                get touchOffset() {
+                    return this.isSwiping ? (this.touchCurrentX - this.touchStartX) : 0;
+                },
+
+                get currentItem() {
+                    return this.gallery[this.currentIndex] || null;
+                },
+
+                open(detail) {
+                    this.syncGallery();
+                    if (this.gallery.length === 0) return;
+
+                    const imageUrl = typeof detail === 'string' ? detail : (detail?.image || '');
+                    const itemId = typeof detail === 'object' && detail !== null ? (detail.id ?? null) : null;
+
+                    let index = -1;
+                    if (itemId !== null) {
+                        index = this.gallery.findIndex(item => Number(item.id) === Number(itemId) && item.image === imageUrl);
+                    }
+                    if (index === -1 && imageUrl) {
+                        index = this.gallery.findIndex(item => item.image === imageUrl);
+                    }
+                    if (index === -1 && itemId !== null) {
+                        index = this.gallery.findIndex(item => Number(item.id) === Number(itemId));
+                    }
+
+                    this.currentIndex = index !== -1 ? index : 0;
+                    this.touchStartX = 0;
+                    this.touchCurrentX = 0;
+                    this.isSwiping = false;
+                    this.isOpen = true;
+                    document.body.style.overflow = 'hidden';
+                },
 
             close() {
                 this.isOpen = false;
@@ -1063,12 +1108,13 @@ $delete = function (Item $item) {
             }
         }));
     };
-    
-    if (window.Alpine) {
-        registerItemGallery();
-    } else {
-        document.addEventListener('alpine:init', registerItemGallery);
-    }
+
+        if (window.Alpine) {
+            registerItemGallery();
+        } else {
+            document.addEventListener('alpine:init', registerItemGallery);
+        }
+    })();
     </script>
 </div>
 </div>

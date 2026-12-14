@@ -1955,7 +1955,7 @@ test('sidebar layout switches to floating below 1024px and respects business mod
     $owner->assignRole('Super Admin');
     app(BusinessModeService::class)->ensureSoloDefaults($owner->id);
 
-    $this->actingAs($owner)
+    $dashboardResponse = $this->actingAs($owner)
         ->withCookie('layout_mode', 'sidebar')
         ->get(route('dashboard'))
         ->assertOk()
@@ -1965,9 +1965,17 @@ test('sidebar layout switches to floating below 1024px and respects business mod
         ->assertSee('speed-dial-menu', false)
         ->assertSee('Dokumentasi')
         ->assertSee('Pengumuman')
+        ->assertSeeInOrder(['Keuangan', 'Boards', 'Komunikasi', 'Dokumentasi', 'Pengumuman'])
         // Di Mode Solo, modul Keuangan tidak boleh mengarahkan ke finance.inbox melainkan rute Keuangan pertama yang aktif di mode ini (finance.payables)
         ->assertDontSee(route('finance.inbox'), false)
         ->assertSee(route('finance.payables'), false);
+
+    $dashboardHtml = $dashboardResponse->getContent();
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('settings.index'), '/').'"[^>]*data-flux-sidebar-item[^>]*>/', $dashboardHtml))->toBe(0)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory.items'), '/').'"[^>]*data-flux-sidebar-item[^>]*>/', $dashboardHtml))->toBe(1)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('purchase.orders.kanban'), '/').'"[^>]*data-flux-sidebar-item[^>]*>/', $dashboardHtml))->toBe(1)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('production.orders'), '/').'"[^>]*data-flux-sidebar-item[^>]*>/', $dashboardHtml))->toBe(1)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('sales.orders.index'), '/').'"[^>]*data-flux-sidebar-item[^>]*>/', $dashboardHtml))->toBe(1);
 
     // Saat mengunjungi modul Penjualan di mode sidebar, sub-menu Penjualan muncul di header desktop (>= 1024px)
     // dan navigasi floating tersedia untuk layar kecil (< 1024px)
@@ -1985,4 +1993,165 @@ test('sidebar layout switches to floating below 1024px and respects business mod
         ->assertOk()
         ->assertSee('floating-layout')
         ->assertSee('speed-dial-menu', false);
+});
+
+test('item list lightbox gallery payload updates dynamically when filtered or searched', function () {
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+    $defaults = app(BusinessModeService::class)->ensureSoloDefaults($owner->id);
+
+    $kursi = Item::create([
+        'code' => 'ITM-KURSI-01',
+        'name' => 'Kursi Tamu Jati',
+        'unit_id' => $defaults['unit_id'],
+        'type_id' => $defaults['type_id'],
+        'category_id' => $defaults['category_id'],
+        'image' => 'items/kursi-tamu.jpg',
+        'purchase_price' => 500000,
+        'selling_price' => 900000,
+        'is_active' => true,
+        'is_approved' => true,
+    ]);
+
+    $meja = Item::create([
+        'code' => 'ITM-MEJA-02',
+        'name' => 'Meja Makan Minimalis',
+        'unit_id' => $defaults['unit_id'],
+        'type_id' => $defaults['type_id'],
+        'category_id' => $defaults['category_id'],
+        'image' => 'items/meja-makan.jpg',
+        'purchase_price' => 600000,
+        'selling_price' => 1200000,
+        'is_active' => true,
+        'is_approved' => true,
+    ]);
+
+    $this->actingAs($owner);
+
+    $component = Volt::test('item-input.item-list')
+        ->assertSee('id="item-gallery-payload"', false)
+        ->assertSee('kursi-tamu.jpg')
+        ->assertSee('meja-makan.jpg')
+        ->set('search', 'Kursi Tamu');
+
+    $html = $component->html();
+    expect(preg_match('/id="item-gallery-payload"[^>]*data-items="([^"]*)"/', $html, $matches))->toBe(1);
+    $payload = json_decode(html_entity_decode($matches[1], ENT_QUOTES, 'UTF-8'), true);
+
+    expect($payload)->toHaveCount(1)
+        ->and($payload[0]['id'])->toBe($kursi->id)
+        ->and($payload[0]['name'])->toBe('Kursi Tamu Jati')
+        ->and($html)->toContain("id: {$kursi->id}");
+});
+
+test('inventory dashboard submenu is only marked current on inventory route and not on sibling inventory routes', function () {
+    $this->seed(NavigationItemSeeder::class);
+    Cache::forget('navigation_items_grouped');
+
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+
+    app(BusinessModeService::class)->setMode(BusinessModeService::MODE_TEAM);
+
+    $receiptsHtml = $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('inventory.production-receipts'))
+        ->assertOk()
+        ->getContent();
+
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory'), '/').'"[^>]*data-flux-navbar-items[^>]*>/', $receiptsHtml, $dashLink))->toBe(1)
+        ->and($dashLink[0])->not->toContain('data-current="data-current"')
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory.production-receipts'), '/').'"[^>]*data-flux-navbar-items[^>]*>/', $receiptsHtml, $receiptLink))->toBe(1)
+        ->and($receiptLink[0])->toContain('data-current="data-current"');
+
+    $dashHtml = $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('inventory'))
+        ->assertOk()
+        ->getContent();
+
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory'), '/').'"[^>]*data-flux-navbar-items[^>]*>/', $dashHtml, $activeDashLink))->toBe(1)
+        ->and($activeDashLink[0])->toContain('data-current="data-current"');
+});
+
+test('sidebar header submenu is patented icon-only with active label pill and unified page toolbar docking', function () {
+    $this->seed(NavigationItemSeeder::class);
+    Cache::forget('navigation_items_grouped');
+
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+    app(BusinessModeService::class)->setMode(BusinessModeService::MODE_TEAM);
+
+    $receiptsHtml = $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('inventory.production-receipts'))
+        ->assertOk()
+        ->assertSee('data-layout-mode="sidebar"', false)
+        ->assertSee('id="header-page-controls-spacer"', false)
+        ->assertSee('updateHeaderToolbarSpace', false)
+        ->assertSee('data-docked-toolbar', false)
+        ->assertDontSee('@js(', false)
+        ->assertDontSee('Mode Tampilan Sub-Menu', false)
+        ->getContent();
+
+    // Active sub-menu link displays icon + label pill in sky accent, while inactive link uses icon-only + tooltip
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory.production-receipts'), '/').'"[^>]*data-flux-navbar-items[^>]*>.*?<\/a>/s', $receiptsHtml, $activeMatch))->toBe(1)
+        ->and($activeMatch[0])->toContain('bg-sky-600!')
+        ->and($activeMatch[0])->toContain('Penerimaan Fisik (QC)')
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('inventory.items'), '/').'"[^>]*data-flux-navbar-items[^>]*>.*?<\/a>/s', $receiptsHtml, $inactiveMatch))->toBe(1)
+        ->and($inactiveMatch[0])->toContain('w-9!')
+        ->and($inactiveMatch[0])->toContain('aria-label="Data Barang"')
+        ->and($inactiveMatch[0])->not->toContain('>Data Barang<');
+
+    $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('appearance.edit'))
+        ->assertOk()
+        ->assertDontSee('Tampilan Sub-Menu Header (Mode Sidebar)');
+
+    // Floating mode leaves body without sidebar layout marker so page toolbars remain in normal floating position
+    $this->actingAs($owner)
+        ->withCookie('layout_mode', 'floating')
+        ->get(route('sales.orders.index'))
+        ->assertOk()
+        ->assertDontSee('data-layout-mode="sidebar"', false)
+        ->assertSee('data-docked-toolbar', false);
+
+    // Purchase/Sales create links are omitted from the Sidebar header sub-menu, while Daftar PO/SO stays active on create pages
+    $purchaseOrdersHtml = $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('purchase.orders.create'))
+        ->assertOk()
+        ->getContent();
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('purchase.orders.create'), '/').'"[^>]*data-flux-navbar-items[^>]*>/', $purchaseOrdersHtml))->toBe(0)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('purchase.orders.kanban'), '/').'"[^>]*data-flux-navbar-items[^>]*>.*?<\/a>/s', $purchaseOrdersHtml, $poActiveMatch))->toBe(1)
+        ->and($poActiveMatch[0])->toContain('data-current="data-current"')
+        ->and($poActiveMatch[0])->toContain('Daftar Purchase Order');
+
+    $salesCreateHtml = $this->actingAs($owner)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('sales.orders.create'))
+        ->assertOk()
+        ->getContent();
+    expect(preg_match('/<a\b[^>]*href="'.preg_quote(route('sales.orders.create'), '/').'"[^>]*data-flux-navbar-items[^>]*>/', $salesCreateHtml))->toBe(0)
+        ->and(preg_match('/<a\b[^>]*href="'.preg_quote(route('sales.orders.index'), '/').'"[^>]*data-flux-navbar-items[^>]*>.*?<\/a>/s', $salesCreateHtml, $soActiveMatch))->toBe(1)
+        ->and($soActiveMatch[0])->toContain('data-current="data-current"')
+        ->and($soActiveMatch[0])->toContain('Daftar Sales Order');
+});
+
+test('sales orders table mode keeps body scrollable by resetting kanban viewport lock when kanban wrapper is hidden', function () {
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+    app(BusinessModeService::class)->setMode(BusinessModeService::MODE_TEAM);
+
+    $this->actingAs($owner)
+        ->withSession(['sales_view_mode' => 'table'])
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('sales.orders.index'))
+        ->assertOk()
+        ->assertSee('wire:key="view-kanban-wrapper" class="w-full h-full relative hidden"', false)
+        ->assertSee('wire:key="view-table-wrapper" class="w-full block"', false)
+        ->assertSee('syncViewport()', false)
+        ->assertSee('resetViewport(', false)
+        ->assertDontSee('$cleanup(', false);
 });

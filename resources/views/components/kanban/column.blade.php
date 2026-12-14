@@ -54,7 +54,7 @@
     </div>
 
     {{-- Column Content (Cards) --}}
-    <div x-show="!collapsed" x-transition.opacity.duration.300ms class="flex-1 overflow-y-auto p-3 space-y-3 hide-scroll">
+    <div x-show="!collapsed" x-transition.opacity.duration.300ms class="flex-1 min-h-0 overflow-y-auto p-3 pb-10 space-y-3 hide-scroll">
         {{ $slot }}
     </div>
 </div>

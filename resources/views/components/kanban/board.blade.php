@@ -11,6 +11,7 @@
 <div {{ $attributes->merge(['class' => 'kanban-root relative flex flex-col w-full']) }}
      x-data="{ 
         showHeader: localStorage.getItem('kanban-{{ $componentId }}-header-user-{{ auth()->id() }}') !== 'false',
+        isSidebarDesktop: document.body?.dataset?.layoutMode === 'sidebar' && window.innerWidth >= 1024,
         transparent: true,
         activeId: null,
         processingId: null,
@@ -34,6 +35,72 @@
             const x = e.pageX - this.$refs.boardContainer.offsetLeft;
             const walk = (x - this.startX) * 1.5;
             this.$refs.boardContainer.scrollLeft = this.scrollLeft - walk;
+        },
+        resetViewport(mainContainer = null) {
+            const mc = mainContainer || this.$el?.closest('[data-flux-main]') || document.querySelector('[data-flux-main]');
+            if (mc) {
+                ['padding', 'margin', 'display', 'flex-direction', 'height', 'max-height', 'min-height'].forEach((prop) => {
+                    mc.style.removeProperty(prop);
+                });
+            }
+            ['overflow', 'padding', 'margin'].forEach((prop) => {
+                document.body.style.removeProperty(prop);
+            });
+        },
+        syncViewport() {
+            if (!this.$el || !this.$el.isConnected) return;
+            this.isSidebarDesktop = document.body?.dataset?.layoutMode === 'sidebar' && window.innerWidth >= 1024;
+            const elStyle = getComputedStyle(this.$el);
+            const parentStyle = this.$el.parentElement ? getComputedStyle(this.$el.parentElement) : null;
+            const isKanbanVisible = elStyle.display !== 'none'
+                && (!parentStyle || parentStyle.display !== 'none')
+                && this.$el.getClientRects().length > 0;
+            const mainContainer = this.$el.closest('[data-flux-main]');
+
+            if (isKanbanVisible) {
+                const headerEl = document.querySelector('header[data-flux-header]');
+                const isHeaderVisible = headerEl && getComputedStyle(headerEl).display !== 'none';
+                const topOffset = isHeaderVisible ? Math.max(0, Math.round(headerEl.getBoundingClientRect().height)) : 0;
+                const targetHeight = topOffset > 0 ? `calc(100dvh - ${topOffset}px)` : '100dvh';
+
+                this.$el.style.height = targetHeight;
+
+                if (mainContainer) {
+                    mainContainer.style.setProperty('padding', '0', 'important');
+                    mainContainer.style.setProperty('margin', '0', 'important');
+                    mainContainer.style.setProperty('display', 'flex', 'important');
+                    mainContainer.style.setProperty('flex-direction', 'column', 'important');
+                    mainContainer.style.setProperty('height', targetHeight, 'important');
+                    mainContainer.style.setProperty('max-height', targetHeight, 'important');
+                    mainContainer.style.setProperty('min-height', '0', 'important');
+                }
+                document.body.style.setProperty('overflow', 'hidden', 'important');
+                document.body.style.setProperty('padding', '0', 'important');
+                document.body.style.setProperty('margin', '0', 'important');
+            } else {
+                this.resetViewport(mainContainer);
+            }
+            window.updateHeaderToolbarSpace?.();
+        },
+        destroy() {
+            if (this._kanbanViewportObserver) {
+                this._kanbanViewportObserver.disconnect();
+                this._kanbanViewportObserver = null;
+            }
+            if (this._kanbanToolbarResizeObserver) {
+                this._kanbanToolbarResizeObserver.disconnect();
+                this._kanbanToolbarResizeObserver = null;
+            }
+            if (this._kanbanWindowResize) {
+                window.removeEventListener('resize', this._kanbanWindowResize);
+                this._kanbanWindowResize = null;
+            }
+            if (this._handleKanbanNavigating) {
+                document.removeEventListener('livewire:navigating', this._handleKanbanNavigating);
+                this._handleKanbanNavigating = null;
+            }
+            this.resetViewport();
+            window.updateHeaderToolbarSpace?.();
         }
      }" 
      x-init="
@@ -42,24 +109,28 @@
             succeed(() => {
                 processingId = null;
                 activeId = null;
+                $nextTick(() => syncViewport());
             })
         });
         
         $nextTick(() => {
-            let mainContainer = $el.closest('[data-flux-main]');
-            if(mainContainer) {
-                mainContainer.style.setProperty('padding', '0', 'important');
-                mainContainer.style.setProperty('margin', '0', 'important');
-                mainContainer.style.setProperty('display', 'flex', 'important');
-                mainContainer.style.setProperty('flex-direction', 'column', 'important');
-                mainContainer.style.setProperty('height', '100dvh', 'important');
-                mainContainer.style.setProperty('max-height', '100dvh', 'important');
-                mainContainer.style.setProperty('min-height', '0', 'important');
+            syncViewport();
+            if ($el.parentElement) {
+                const observer = new MutationObserver(() => syncViewport());
+                observer.observe($el.parentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+                this._kanbanViewportObserver = observer;
             }
-            document.body.style.setProperty('overflow', 'hidden', 'important');
-            document.body.style.setProperty('padding', '0', 'important');
-            document.body.style.setProperty('margin', '0', 'important');
+            if ($refs.kanbanHeaderControls) {
+                const ro = new ResizeObserver(() => window.updateHeaderToolbarSpace?.());
+                ro.observe($refs.kanbanHeaderControls);
+                this._kanbanToolbarResizeObserver = ro;
+            }
         });
+
+        this._kanbanWindowResize = () => syncViewport();
+        window.addEventListener('resize', this._kanbanWindowResize);
+        this._handleKanbanNavigating = () => resetViewport();
+        document.addEventListener('livewire:navigating', this._handleKanbanNavigating, { once: true });
         
         @if($workspaceId)
         // Subscribe ke Pusher channel workspace untuk sinkronisasi realtime antar user
@@ -182,19 +253,25 @@
         }
     </style>
      
-    {{-- Floating Show Header Button --}}
-    <div class="absolute top-2 right-2 sm:top-4 sm:right-6 z-[110]" x-show="!showHeader" x-transition x-cloak>
+    {{-- Floating Show Header Button (hanya Mode Floating / < 1024px) --}}
+    <div class="in-data-[layout-mode=sidebar]:lg:hidden! absolute top-2 right-2 sm:top-4 sm:right-6 z-[110]" x-show="!showHeader && !isSidebarDesktop" x-transition x-cloak>
         <flux:button variant="subtle" class="rounded-full shadow-lg bg-white/90 dark:bg-zinc-800/90 backdrop-blur border border-zinc-200 dark:border-zinc-700 w-10 h-10 p-0 flex items-center justify-center" @click="showHeader = true" title="Tampilkan Alat">
             <flux:icon.chevron-down class="w-5 h-5 text-zinc-500" />
         </flux:button>
     </div>
 
-    {{-- Floating Controls (Full Width) --}}
-    <div x-data="{ searchFocused: false }" class="absolute top-0 left-0 right-0 sm:top-2 sm:left-2 sm:right-2 z-[60] flex items-center justify-between gap-1 sm:gap-4 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md px-1.5 py-1 sm:px-3 sm:py-2.5 rounded-none sm:rounded-2xl shadow-sm border-b sm:border border-zinc-200/50 dark:border-zinc-800/50" x-show="showHeader" x-transition>
+    {{-- Floating Controls (Otomatis menyatu ke Header Atas pada Mode Sidebar >= 1024px) --}}
+    <div x-ref="kanbanHeaderControls"
+         data-docked-toolbar
+         x-data="{ searchFocused: false }"
+         class="absolute top-0 left-0 right-0 sm:top-2 sm:left-2 sm:right-2 z-[60] flex items-center justify-between gap-1 sm:gap-4 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md px-1.5 py-1 sm:px-3 sm:py-2.5 rounded-none sm:rounded-2xl shadow-sm border-b sm:border border-zinc-200/50 dark:border-zinc-800/50 in-data-[layout-mode=sidebar]:lg:fixed in-data-[layout-mode=sidebar]:lg:top-0 in-data-[layout-mode=sidebar]:lg:left-auto in-data-[layout-mode=sidebar]:lg:h-14 in-data-[layout-mode=sidebar]:lg:z-[35] in-data-[layout-mode=sidebar]:lg:w-auto in-data-[layout-mode=sidebar]:lg:max-w-[calc(100vw-340px)] in-data-[layout-mode=sidebar]:lg:gap-2 in-data-[layout-mode=sidebar]:lg:bg-transparent in-data-[layout-mode=sidebar]:lg:dark:bg-transparent in-data-[layout-mode=sidebar]:lg:backdrop-blur-none in-data-[layout-mode=sidebar]:lg:px-0 in-data-[layout-mode=sidebar]:lg:py-0 in-data-[layout-mode=sidebar]:lg:rounded-none in-data-[layout-mode=sidebar]:lg:shadow-none in-data-[layout-mode=sidebar]:lg:border-0"
+         :style="isSidebarDesktop ? { right: 'var(--header-right-offset, 128px)' } : {}"
+         x-show="showHeader || isSidebarDesktop"
+         x-transition>
         
-        <div class="flex flex-1 items-center gap-3 lg:gap-4 min-w-0">
+        <div class="flex flex-1 in-data-[layout-mode=sidebar]:lg:flex-none items-center gap-3 lg:gap-4 min-w-0">
             @if($title)
-            <div class="hidden lg:flex flex-col shrink-0 pl-1">
+            <div class="hidden lg:flex in-data-[layout-mode=sidebar]:lg:hidden flex-col shrink-0 pl-1">
                 <div class="text-sm font-bold text-zinc-800 dark:text-zinc-100 leading-none">{{ $title }}</div>
                 @if($subtitle)
                 <div class="text-[10px] font-medium text-zinc-500 mt-1 leading-none flex items-center gap-1">
@@ -205,14 +282,14 @@
             </div>
             @endif
 
-            <div class="flex-1 min-w-0 transition-all duration-500 ease-out" :class="searchFocused ? 'max-w-full' : 'max-w-md'">
+            <div class="flex-1 min-w-0 transition-all duration-500 ease-out in-data-[layout-mode=sidebar]:lg:flex-none in-data-[layout-mode=sidebar]:lg:w-44 in-data-[layout-mode=sidebar]:xl:w-56 in-data-[layout-mode=sidebar]:2xl:w-64" :class="isSidebarDesktop ? '' : (searchFocused ? 'max-w-full' : 'max-w-md')">
                 <flux:input 
-                    x-on:focus="searchFocused = window.innerWidth < 1098" 
+                    x-on:focus="searchFocused = !isSidebarDesktop && window.innerWidth < 1098" 
                     x-on:blur="searchFocused = false"
                     wire:model.live.debounce.300ms="{{ $searchModel }}" 
                     icon="magnifying-glass" 
                     placeholder="{{ $searchPlaceholder }}"
-                    class="[&_input]:h-8 [&_input]:text-xs sm:[&_input]:h-9.5 sm:[&_input]:text-sm" />
+                    class="[&_input]:h-8 [&_input]:text-xs sm:[&_input]:h-9.5 sm:[&_input]:text-sm in-data-[layout-mode=sidebar]:lg:[&_input]:h-8 in-data-[layout-mode=sidebar]:lg:[&_input]:text-xs" />
             </div>
         </div>
 
@@ -221,12 +298,12 @@
 
 
             @if(isset($actions) || isset($header_actions))
-                <div class="w-px h-6 bg-zinc-200 dark:bg-zinc-700 mx-1 sm:mx-2 hidden sm:block"></div>
+                <div class="w-px h-6 bg-zinc-200 dark:bg-zinc-700 mx-1 sm:mx-2 hidden sm:block in-data-[layout-mode=sidebar]:lg:hidden"></div>
                 {{ $actions ?? '' }}
                 {{ $header_actions ?? '' }}
             @endif
 
-            <flux:button variant="subtle" class="px-1.5 sm:px-3 h-8 sm:h-auto text-zinc-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 ml-0.5 sm:ml-2" title="Sembunyikan Alat" @click="showHeader = false">
+            <flux:button variant="subtle" class="in-data-[layout-mode=sidebar]:lg:hidden px-1.5 sm:px-3 h-8 sm:h-auto text-zinc-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 ml-0.5 sm:ml-2" title="Sembunyikan Alat" @click="showHeader = false">
                 <flux:icon.eye-slash class="w-4 h-4 sm:w-5 sm:h-5" />
             </flux:button>
         </div>
@@ -234,7 +311,7 @@
 
     {{-- Kanban / Table Area --}}
     <div class="flex-1 min-h-0 flex flex-col px-0 lg:px-6 transition-all duration-300"
-         :class="showHeader ? 'pt-[50px] sm:pt-[70px] lg:pt-[74px]' : 'pt-1 lg:pt-2'">
+         :class="isSidebarDesktop ? 'pt-2' : (showHeader ? 'pt-[50px] sm:pt-[70px] lg:pt-[74px]' : 'pt-1 lg:pt-2')">
         
         @if($viewMode === 'kanban')
             <div x-ref="boardContainer"

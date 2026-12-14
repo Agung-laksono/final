@@ -3,7 +3,7 @@
     <head>
         @include('partials.head')
     </head>
-    <body class="min-h-screen bg-white dark:bg-zinc-800">
+    <body class="min-h-screen bg-white dark:bg-zinc-800" data-layout-mode="sidebar">
     @include('layouts.app.global-loader')
 
         @php
@@ -36,20 +36,23 @@
                     'icon' => 'archive-box',
                     'permission' => 'inventory.view',
                     'badge' => 'module_inventory',
-                    'fallback' => 'inventory',
+                    'preferred_route' => 'inventory.items',
+                    'fallback' => 'inventory.items',
                 ],
                 'PEMBELIAN' => [
                     'label' => 'Pembelian',
                     'icon' => 'shopping-cart',
                     'permission' => 'purchase.dashboard.view',
                     'badge' => 'module_purchase',
-                    'fallback' => 'purchase.index',
+                    'preferred_route' => 'purchase.orders.kanban',
+                    'fallback' => 'purchase.orders.kanban',
                 ],
                 'PRODUKSI' => [
                     'label' => 'Produksi',
                     'icon' => 'wrench-screwdriver',
                     'permission' => 'production.dashboard.view',
                     'badge' => 'module_production',
+                    'preferred_route' => 'production.orders',
                     'fallback' => 'production.orders',
                 ],
                 'PENJUALAN' => [
@@ -57,6 +60,7 @@
                     'icon' => 'calculator',
                     'permission' => 'sales.dashboard.view',
                     'badge' => 'module_sales',
+                    'preferred_route' => 'sales.orders.index',
                     'fallback' => 'sales.orders.index',
                 ],
                 'KOMUNIKASI' => [
@@ -73,20 +77,27 @@
                     'badge' => 'module_finance',
                     'fallback' => 'finance.dashboard',
                 ],
-                'LAINNYA' => [
-                    'label' => 'Pengaturan',
-                    'icon' => 'cog-6-tooth',
-                    'permission' => null,
-                    'badge' => null,
-                    'fallback' => 'settings.index',
-                ],
             ];
 
-            // Resolve dynamic URL for each main module to first accessible & mode-visible route
+            // Resolve dynamic URL for each main module to preferred route or first accessible & mode-visible route
             foreach ($mainModules as $mKey => &$mod) {
                 $targetUrl = '#';
-                if (isset($navGroups[$mKey])) {
-                    foreach ($navGroups[$mKey] as $nItem) {
+                $groupItems = collect($navGroups[$mKey] ?? []);
+                $preferredRoute = $mod['preferred_route'] ?? null;
+
+                if ($preferredRoute && \Illuminate\Support\Facades\Route::has($preferredRoute)) {
+                    $preferredItem = $groupItems->firstWhere('route_name', $preferredRoute);
+                    $preferredPerm = $preferredItem['permission'] ?? null;
+                    $hasPreferredPerm = ! $preferredPerm || auth()->user()?->can($preferredPerm);
+                    $preferredVisible = \App\Services\NavigationService::isRouteVisibleInCurrentMode($preferredRoute);
+
+                    if ($hasPreferredPerm && $preferredVisible) {
+                        $targetUrl = route($preferredRoute);
+                    }
+                }
+
+                if ($targetUrl === '#' && $groupItems->isNotEmpty()) {
+                    foreach ($groupItems as $nItem) {
                         $routeName = $nItem['route_name'] ?? '';
                         $perm = $nItem['permission'] ?? null;
                         if ($routeName && \Illuminate\Support\Facades\Route::has($routeName)) {
@@ -99,12 +110,16 @@
                         }
                     }
                 }
+
                 if ($targetUrl === '#' && \Illuminate\Support\Facades\Route::has($mod['fallback'])) {
                     $targetUrl = route($mod['fallback']);
                 }
                 $mod['url'] = $targetUrl;
             }
             unset($mod);
+
+            $isRouteCurrent = fn (string $name): bool => request()->routeIs($name)
+                || (str_contains($name, '.') && request()->routeIs($name . '.*'));
 
             // Determine currently active section
             $activeSection = null;
@@ -130,7 +145,7 @@
                 foreach ($navGroups as $sec => $items) {
                     foreach ($items as $item) {
                         $routeName = $item['route_name'] ?? '';
-                        if ($routeName && (request()->routeIs($routeName . '*') || request()->routeIs($routeName))) {
+                        if ($routeName && $isRouteCurrent($routeName)) {
                             $activeSection = $sec;
                             break 2;
                         }
@@ -153,41 +168,28 @@
                 ['label' => 'Sistem', 'route' => 'settings.system', 'icon' => 'server-stack', 'role' => 'Super Admin', 'sub_group' => 'Sistem'],
             ];
 
+            $hiddenHeaderCreateRoutes = ['purchase.orders.create', 'sales.orders.create'];
+            $headerParentActiveAliases = [
+                'purchase.orders.kanban' => ['purchase.orders.*'],
+                'sales.orders.index' => ['sales.orders.*'],
+            ];
+
             $moduleSubmenus = [];
             foreach ($mainModules as $mKey => $mod) {
                 $itemsList = [];
-                if ($mKey === 'LAINNYA') {
-                    foreach ($settingsTabs as $st) {
-                        if (\Illuminate\Support\Facades\Route::has($st['route'])) {
-                            $canAccess = true;
-                            if (! empty($st['perm']) && ! auth()->user()?->can($st['perm'])) {
-                                $canAccess = false;
-                            }
-                            if (! empty($st['role']) && ! auth()->user()?->hasRole($st['role'])) {
-                                $canAccess = false;
-                            }
-                            if ($canAccess) {
-                                $itemsList[] = [
-                                    'label' => $st['label'],
-                                    'url' => route($st['route']),
-                                    'icon' => $st['icon'],
-                                    'icon_type' => 'flux',
-                                    'image_path' => null,
-                                    'sub_group' => $st['sub_group'] ?? null,
-                                    'badge' => null,
-                                    'is_current' => request()->routeIs($st['route'].'*') || request()->routeIs($st['route']),
-                                ];
-                            }
-                        }
-                    }
-                } elseif (isset($navGroups[$mKey])) {
+                if (isset($navGroups[$mKey])) {
                     foreach ($navGroups[$mKey] as $item) {
                         $routeName = $item['route_name'] ?? '';
+                        if (in_array($routeName, $hiddenHeaderCreateRoutes, true)) {
+                            continue;
+                        }
                         $perm = $item['permission'] ?? null;
                         if ($routeName && \Illuminate\Support\Facades\Route::has($routeName)) {
                             $hasPerm = ! $perm || auth()->user()?->can($perm);
                             $visibleInMode = \App\Services\NavigationService::isRouteVisibleInCurrentMode($routeName);
                             if ($hasPerm && $visibleInMode) {
+                                $isCurrent = $isRouteCurrent($routeName)
+                                    || (! empty($headerParentActiveAliases[$routeName]) && request()->routeIs(...$headerParentActiveAliases[$routeName]));
                                 $itemsList[] = [
                                     'label' => $item['label'] ?? '',
                                     'url' => route($routeName),
@@ -196,7 +198,7 @@
                                     'image_path' => $item['image_path'] ?? null,
                                     'sub_group' => $item['sub_group'] ?? null,
                                     'badge' => $badgeItems[$routeName] ?? null,
-                                    'is_current' => request()->routeIs($routeName . '*') || request()->routeIs($routeName),
+                                    'is_current' => $isCurrent,
                                 ];
                             }
                         }
@@ -207,7 +209,31 @@
 
             // Build Sub-menu items for Desktop Header
             $headerSubmenus = [];
-            if ($activeSection === 'WORKSPACES') {
+            if ($activeSection === 'LAINNYA') {
+                foreach ($settingsTabs as $st) {
+                    if (\Illuminate\Support\Facades\Route::has($st['route'])) {
+                        $canAccess = true;
+                        if (! empty($st['perm']) && ! auth()->user()?->can($st['perm'])) {
+                            $canAccess = false;
+                        }
+                        if (! empty($st['role']) && ! auth()->user()?->hasRole($st['role'])) {
+                            $canAccess = false;
+                        }
+                        if ($canAccess) {
+                            $headerSubmenus[] = [
+                                'label' => $st['label'],
+                                'url' => route($st['route']),
+                                'icon' => $st['icon'],
+                                'icon_type' => 'flux',
+                                'image_path' => null,
+                                'sub_group' => $st['sub_group'] ?? null,
+                                'badge' => null,
+                                'is_current' => $isRouteCurrent($st['route']),
+                            ];
+                        }
+                    }
+                }
+            } elseif ($activeSection === 'WORKSPACES') {
                 if (\Illuminate\Support\Facades\Route::has('workspaces.index')) {
                     $headerSubmenus[] = [
                         'label' => 'Boards',
@@ -256,21 +282,11 @@
                     {{ __('Dashboard') }}
                 </flux:sidebar.item>
 
-                {{-- Workspaces --}}
-                @if(config('modules_statuses.Workspace', true))
-                <flux:sidebar.item
-                    :href="route('workspaces.index')"
-                    :current="$activeSection === 'WORKSPACES'"
-                    icon="rectangle-group"
-                    wire:navigate
-                    class="transition-transform duration-200 hover:translate-x-1"
-                >
-                    Boards
-                </flux:sidebar.item>
-                @endif
-
                 {{-- Modul Utama ERP --}}
                 @foreach($mainModules as $modKey => $mod)
+                    @if($modKey === 'KOMUNIKASI')
+                        @continue
+                    @endif
                     @if($modKey === 'PRODUKSI' && !is_production_enabled())
                         @continue
                     @endif
@@ -299,6 +315,30 @@
 
             {{-- Bottom Utilities --}}
             <flux:sidebar.nav>
+                @if(config('modules_statuses.Workspace', true) && \Illuminate\Support\Facades\Route::has('workspaces.index'))
+                <flux:sidebar.item
+                    :href="route('workspaces.index')"
+                    :current="$activeSection === 'WORKSPACES'"
+                    icon="rectangle-group"
+                    tooltip="Boards"
+                    wire:navigate
+                >
+                    <span>{{ __('Boards') }}</span>
+                </flux:sidebar.item>
+                @endif
+
+                @if(isset($mainModules['KOMUNIKASI']) && ($mainModules['KOMUNIKASI']['url'] ?? '#') !== '#')
+                <flux:sidebar.item
+                    :href="$mainModules['KOMUNIKASI']['url']"
+                    :current="$activeSection === 'KOMUNIKASI'"
+                    icon="chat-bubble-left-right"
+                    tooltip="Komunikasi"
+                    wire:navigate
+                >
+                    <span>{{ __($mainModules['KOMUNIKASI']['label']) }}</span>
+                </flux:sidebar.item>
+                @endif
+
                 @if(\Illuminate\Support\Facades\Route::has('docs.index'))
                 <flux:sidebar.item
                     :href="route('docs.index')"
@@ -398,6 +438,39 @@
 
         {{-- HEADER: SUB-MENUS & TOP UTILITIES (Tablet Horisontal & Desktop >= 1024px) --}}
         <flux:header sticky class="max-lg:hidden! border-b border-zinc-200/80 dark:border-zinc-700/80 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md z-30 px-3 sm:px-6 h-14">
+            <div
+                id="header-submenu-wrapper"
+                class="flex items-center w-full min-w-0"
+                x-data="{
+                    syncHeaderMetrics() {
+                        const rightEl = this.$refs.rightActions;
+                        if (rightEl) {
+                            const rightOffset = Math.max(96, Math.ceil(window.innerWidth - rightEl.getBoundingClientRect().left + 10));
+                            document.documentElement.style.setProperty('--header-right-offset', rightOffset + 'px');
+                        }
+                        window.updateHeaderToolbarSpace?.();
+                    }
+                }"
+                x-init="
+                    $nextTick(() => syncHeaderMetrics());
+                    if (this.$refs.rightActions) {
+                        const ro = new ResizeObserver(() => syncHeaderMetrics());
+                        ro.observe(this.$refs.rightActions);
+                        this._hdrResizeObserver = ro;
+                    }
+                    this._hdrWinResize = () => syncHeaderMetrics();
+                    window.addEventListener('resize', this._hdrWinResize);
+                "
+                x-on:livewire:navigated.window="$nextTick(() => syncHeaderMetrics())"
+            >
+                <style>
+                    #header-submenu-nav [data-content] {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+                </style>
+
             {{-- Active Module Indicator Badge --}}
             <div class="flex items-center gap-2 pr-3 border-r border-zinc-200 dark:border-zinc-700/80 shrink-0 min-w-0">
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80 truncate">
@@ -407,6 +480,9 @@
                     @elseif($activeSection === 'WORKSPACES')
                         <flux:icon icon="rectangle-group" class="w-3.5 h-3.5 text-pink-500 shrink-0" />
                         <span>Workspaces</span>
+                    @elseif($activeSection === 'LAINNYA')
+                        <flux:icon icon="cog-6-tooth" class="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <span>Pengaturan</span>
                     @else
                         <flux:icon icon="home" class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                         <span>Dashboard</span>
@@ -414,37 +490,68 @@
                 </span>
             </div>
 
-            {{-- SUB-MENU HORIZONTAL NAVBAR --}}
+            {{-- SUB-MENU HORIZONTAL NAVBAR (Paten Icon-Only + Label saat Aktif / Tooltip saat Hover) --}}
             @if(count($headerSubmenus) > 0)
-            <div class="flex-1 overflow-x-auto no-scrollbar py-1 px-2">
-                <flux:navbar class="gap-1 flex-nowrap min-w-max py-0">
+            <div id="header-submenu-nav" class="flex-1 min-w-0 overflow-x-auto no-scrollbar py-2 px-2">
+                <flux:navbar class="gap-1.5 flex-nowrap min-w-max py-0">
                     @foreach($headerSubmenus as $subItem)
-                        <flux:navbar.item
-                            :href="$subItem['url']"
-                            :current="$subItem['is_current']"
-                            wire:navigate
-                            class="shrink-0 text-xs font-medium"
-                        >
-                            @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
-                                <img src="{{ Storage::url($subItem['image_path']) }}" class="w-3.5 h-3.5 object-contain inline-block mr-1.5" />
-                            @elseif(!empty($subItem['icon']))
-                                <flux:icon :icon="$subItem['icon']" class="size-3.5 inline-block mr-1.5" />
-                            @endif
-                            {{ __($subItem['label']) }}
-                            @if(!empty($subItem['badge']))
-                                <livewire:layout.sidebar-badge :type="$subItem['badge']" wire:key="hdr-sub-{{ $loop->index }}" />
-                            @endif
-                        </flux:navbar.item>
+                        @php $isActiveSub = !empty($subItem['is_current']); @endphp
+                        @if($isActiveSub)
+                            <flux:navbar.item
+                                :href="$subItem['url']"
+                                :current="true"
+                                wire:navigate
+                                aria-label="{{ __($subItem['label']) }}"
+                                class="shrink-0 w-auto! h-8! px-2.5! justify-center rounded-lg! border border-sky-600! bg-sky-600! text-white! shadow-sm! dark:bg-sky-500! dark:border-sky-400! hover:bg-sky-700! dark:hover:bg-sky-400! hover:text-white! data-current:after:hidden! transition-all"
+                            >
+                                <span class="inline-flex items-center justify-center gap-1.5">
+                                    @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
+                                        <img src="{{ Storage::url($subItem['image_path']) }}" class="object-contain inline-block w-4 h-4 shrink-0" />
+                                    @elseif(!empty($subItem['icon']))
+                                        <flux:icon :icon="$subItem['icon']" class="inline-block size-4 shrink-0" />
+                                    @endif
+                                    <span class="text-xs font-semibold whitespace-nowrap">{{ __($subItem['label']) }}</span>
+                                </span>
+                                @if(!empty($subItem['badge']))
+                                    <livewire:layout.sidebar-badge :type="$subItem['badge']" positionClass="-right-1.5 -top-1.5" wire:key="hdr-sub-{{ $loop->index }}" />
+                                @endif
+                            </flux:navbar.item>
+                        @else
+                            <flux:tooltip position="bottom" :content="__($subItem['label'])">
+                                <flux:navbar.item
+                                    :href="$subItem['url']"
+                                    :current="false"
+                                    wire:navigate
+                                    aria-label="{{ __($subItem['label']) }}"
+                                    class="shrink-0 w-9! h-8! px-0! justify-center rounded-lg! border border-transparent text-zinc-500 dark:text-zinc-400 hover:bg-zinc-800/5! dark:hover:bg-white/[7%]! hover:text-zinc-800! dark:hover:text-white! transition-colors"
+                                >
+                                    <span class="inline-flex items-center justify-center">
+                                        @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
+                                            <img src="{{ Storage::url($subItem['image_path']) }}" class="object-contain inline-block w-4 h-4" />
+                                        @elseif(!empty($subItem['icon']))
+                                            <flux:icon :icon="$subItem['icon']" class="inline-block size-4" />
+                                        @endif
+                                    </span>
+                                    @if(!empty($subItem['badge']))
+                                        <livewire:layout.sidebar-badge :type="$subItem['badge']" positionClass="-right-1.5 -top-1.5" wire:key="hdr-sub-{{ $loop->index }}" />
+                                    @endif
+                                </flux:navbar.item>
+                            </flux:tooltip>
+                        @endif
                     @endforeach
                 </flux:navbar>
             </div>
             @else
-            <div class="flex-1"></div>
+            <div class="flex-1 min-w-0"></div>
             @endif
 
+            {{-- Dynamic Spacer untuk Toolbar Halaman yang Menyatu ke Header (Mode Sidebar >= 1024px) --}}
+            <div id="header-page-controls-spacer" class="shrink-0 transition-[width] duration-150" style="width: var(--page-toolbar-width, 0px);"></div>
+
             {{-- Header Right Actions --}}
-            <div class="flex items-center gap-2 ml-auto shrink-0">
+            <div x-ref="rightActions" class="flex items-center gap-2 ml-2 shrink-0">
                 <livewire:layout.notification-bell />
+            </div>
             </div>
         </flux:header>
 
@@ -464,6 +571,25 @@
         @fluxScripts
         @stack('scripts')
         <script>
+            window.updateHeaderToolbarSpace = function () {
+                if (document.body?.dataset?.layoutMode !== 'sidebar' || window.innerWidth < 1024) {
+                    document.documentElement.style.setProperty('--page-toolbar-width', '0px');
+                    return;
+                }
+                const toolbars = document.querySelectorAll('[data-docked-toolbar]');
+                let visibleWidth = 0;
+                toolbars.forEach((el) => {
+                    if (el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none') {
+                        visibleWidth = Math.max(visibleWidth, Math.ceil(el.getBoundingClientRect().width));
+                    }
+                });
+                document.documentElement.style.setProperty('--page-toolbar-width', (visibleWidth > 0 ? visibleWidth + 12 : 0) + 'px');
+            };
+
+            document.addEventListener('livewire:navigating', () => {
+                document.documentElement.style.setProperty('--page-toolbar-width', '0px');
+            });
+
             document.addEventListener('livewire:init', () => {
                 Livewire.hook('request', ({ options }) => {
                     options.headers['X-Tab-Focused'] = document.hasFocus() ? '1' : '0';

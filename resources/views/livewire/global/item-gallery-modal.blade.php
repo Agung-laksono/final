@@ -200,9 +200,9 @@ new class extends Component {
         $flux.modal('select-variant-modal').close();
     }
 }">
-    <flux:modal name="gallery-modal" class="md:max-w-4xl max-sm:!p-2 max-sm:!m-0 max-sm:w-full max-sm:h-full max-sm:max-w-none max-sm:max-h-[100dvh] max-sm:rounded-none">
-        <div class="space-y-4">
-            <div class="hidden sm:flex items-start">
+    <flux:modal name="gallery-modal" class="w-[calc(100%-2rem)] sm:max-w-4xl sm:h-[85dvh] max-sm:!p-2 max-sm:!m-0 max-sm:w-full max-sm:h-full max-sm:max-w-none max-sm:max-h-[100dvh] max-sm:rounded-none">
+        <div class="flex flex-col min-h-full gap-4">
+            <div class="hidden sm:flex items-start shrink-0">
                 <div>
                     <flux:heading size="lg">Galeri Barang</flux:heading>
                     <flux:subheading>
@@ -241,7 +241,7 @@ new class extends Component {
                          }
                      }, true);
                  "
-                 class="sticky -top-6 z-50 bg-white dark:bg-zinc-900 pb-2 pt-1 -mx-2 px-2 transition-all duration-300"
+                 class="shrink-0 sticky -top-6 z-50 bg-white dark:bg-zinc-900 pb-2 pt-1 -mx-2 px-2 transition-all duration-300"
                  :class="showHeader ? 'translate-y-0 opacity-100' : '-translate-y-[120%] opacity-0 pointer-events-none'">
                 <div class="flex flex-row items-center gap-2 bg-zinc-50 dark:bg-zinc-800/50 p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 transition-all duration-300">
                     <div class="flex-1 min-w-0" @focusin="searchActive = true" @focusout="setTimeout(() => searchActive = false, 200)">
@@ -330,15 +330,20 @@ new class extends Component {
                 </div>
             </div>
 
-            <div wire:loading wire:target="searchQuery, categoryId, typeId, subCategoryId, stockFilter, statusFilter, historyFilter" class="col-span-full py-12">
-                <div class="flex flex-col items-center justify-center text-zinc-400">
-                    <flux:icon.arrow-path class="w-8 h-8 animate-spin mb-4" />
-                    <span class="text-sm">Memuat galeri...</span>
-                </div>
+            <div wire:loading.flex wire:target="searchQuery, categoryId, typeId, subCategoryId, stockFilter, statusFilter, historyFilter" class="flex-1 flex-col items-center justify-center py-12 text-zinc-400">
+                <flux:icon.arrow-path class="w-8 h-8 animate-spin mb-4" />
+                <span class="text-sm">Memuat galeri...</span>
             </div>
 
-            <div x-data="{ expandedIds: [] }" wire:loading.remove wire:target="searchQuery" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 p-2">
-                @forelse($galleryItems as $item)
+            <div x-data="{ expandedIds: [] }" wire:loading.remove wire:target="searchQuery, categoryId, typeId, subCategoryId, stockFilter, statusFilter, historyFilter" class="flex-1 flex flex-col">
+                @if($galleryItems->isEmpty())
+                    <div class="flex-1 flex flex-col items-center justify-center py-12 text-center">
+                        <flux:icon.inbox class="w-12 h-12 text-zinc-300 mb-3" />
+                        <span class="text-zinc-500">Tidak ada barang yang cocok dengan pencarian Anda.</span>
+                    </div>
+                @else
+                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 p-2 content-start">
+                        @foreach($galleryItems as $item)
                     @php
                         // Group by the first image attachment to avoid identical avatars
                         $groupedVariants = collect($item->customVariants)
@@ -702,16 +707,13 @@ new class extends Component {
                             </div>
                         </template>
                         @endforeach
-                @empty
-                    <div class="col-span-full py-12 text-center flex flex-col items-center justify-center">
-                        <flux:icon.inbox class="w-12 h-12 text-zinc-300 mb-3" />
-                        <span class="text-zinc-500">Tidak ada barang yang cocok dengan pencarian Anda.</span>
+                        @endforeach
                     </div>
-                @endforelse
+                @endif
             </div>
 
             {{-- Pagination (Load More) --}}
-            <div class="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+            <div class="mt-auto pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <x-load-more :paginator="$galleryItems" item-name="barang" />
             </div>
         </div>
