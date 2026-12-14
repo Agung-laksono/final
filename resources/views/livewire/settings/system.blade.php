@@ -323,12 +323,6 @@ new class extends Component {
                 $updateService->extractAndApplyUpdate();
                 $this->appendUpdateLog('Berkas sistem & aset build berhasil dipasang.', 'success');
 
-                $this->updatePhase = 4;
-                $this->updateProgress = 90;
-                $this->updatePhaseText = 'Fase 4/4: Migrasi database, seeder sistem & bersihkan cache...';
-                $this->appendUpdateLog('Menjalankan migrasi database & reset cache aplikasi...');
-                $this->dispatch('run-update-step', step: 4);
-            } elseif ($step == 4) {
                 $updateService->finalizeUpdate($targetSha ?: null);
                 $updateService->recordUpdateHistory(
                     $localSha,
@@ -341,6 +335,7 @@ new class extends Component {
                 $updateService->releaseUpdateLock();
                 $this->loadUpdateHistory();
 
+                $this->appendUpdateLog('Migrasi database, seeder sistem & reset cache selesai.', 'success');
                 $this->appendUpdateLog("Pembaruan ke {$shortSha} selesai! Memuat ulang aplikasi...", 'success');
                 $this->updatePhase = 5;
                 $this->updateProgress = 100;
