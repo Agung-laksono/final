@@ -2139,6 +2139,58 @@ test('sidebar header submenu is patented icon-only with active label pill and un
         ->and($soActiveMatch[0])->toContain('Daftar Sales Order');
 });
 
+test('post-login redirect routes single-division staff to their workspace and multi-role or admin users to dashboard', function () {
+    $modeService = app(BusinessModeService::class);
+    $modeService->setMode(BusinessModeService::MODE_TEAM);
+
+    $admin = User::factory()->create(['password' => 'password123']);
+    $admin->assignRole('Super Admin');
+
+    $salesUser = User::factory()->create(['password' => 'password123']);
+    $salesUser->assignRole('Kepala Sales');
+
+    $warehouseSameDivUser = User::factory()->create(['password' => 'password123']);
+    $warehouseSameDivUser->assignRole(['Kepala Gudang', 'Staf Gudang PPIC']);
+
+    $multiDivUser = User::factory()->create(['password' => 'password123']);
+    $multiDivUser->assignRole(['Kepala Gudang', 'Staf Purchasing']);
+
+    $financeUser = User::factory()->create(['password' => 'password123']);
+    $financeUser->assignRole('Staf Finance');
+
+    $this->post('/login', ['email' => $admin->email, 'password' => 'password123'])
+        ->assertRedirect(route('dashboard'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $salesUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('sales.orders.index'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $warehouseSameDivUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('inventory.items'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $multiDivUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('dashboard'));
+    $this->post('/logout');
+
+    $this->post('/login', ['email' => $financeUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('finance.inbox'));
+    $this->post('/logout');
+
+    // In Solo mode, even division role redirects to /dashboard cockpit
+    $modeService->setMode(BusinessModeService::MODE_SOLO);
+    $this->post('/login', ['email' => $salesUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('dashboard'));
+    $this->post('/logout');
+
+    // Preserves intended URL when user visited a protected link before login
+    $modeService->setMode(BusinessModeService::MODE_TEAM);
+    $this->withSession(['url.intended' => route('inventory.requests')])
+        ->post('/login', ['email' => $salesUser->email, 'password' => 'password123'])
+        ->assertRedirect(route('inventory.requests'));
+});
+
 test('sales orders table mode keeps body scrollable by resetting kanban viewport lock when kanban wrapper is hidden', function () {
     $owner = User::factory()->create();
     $owner->assignRole('Super Admin');
