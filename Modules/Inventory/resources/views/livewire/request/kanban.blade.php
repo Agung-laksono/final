@@ -316,8 +316,12 @@ on([
                 'bahan_baku' => 'Bahan Baku',
                 'custom' => 'Custom',
             ];
+            $isFilterActive = $typeFilter !== 'all';
+            $activeFilterLabel = $filterOptions[$typeFilter] ?? 'Semua';
         @endphp
-        <div class="hidden md:flex items-center bg-zinc-100 dark:bg-zinc-800/80 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0">
+
+        {{-- Mode Floating/Dock layar super lebar: segmented inline | Mode Sidebar & Tablet Horizontal: Icon Filter Dropdown --}}
+        <div class="hidden 2xl:flex in-data-[layout-mode=sidebar]:hidden! items-center bg-zinc-100 dark:bg-zinc-800/80 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-700 shrink-0">
             @foreach($filterOptions as $fKey => $fLabel)
                 <button type="button"
                         wire:click="setTypeFilter('{{ $fKey }}')"
@@ -327,11 +331,31 @@ on([
             @endforeach
         </div>
 
-        <flux:dropdown class="md:hidden shrink-0">
-            <flux:button size="sm" variant="subtle" icon="funnel">{{ $filterOptions[$typeFilter] ?? 'Filter' }}</flux:button>
-            <flux:menu>
+        <flux:dropdown position="bottom" align="end" class="2xl:hidden in-data-[layout-mode=sidebar]:inline-flex! shrink-0">
+            <button type="button"
+                    title="Filter: {{ $activeFilterLabel }}"
+                    aria-label="Filter: {{ $activeFilterLabel }}"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $isFilterActive ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                @if($isFilterActive)
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                @endif
+            </button>
+
+            <flux:menu class="w-48">
+                <div class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                    Filter Tipe Barang
+                </div>
                 @foreach($filterOptions as $fKey => $fLabel)
-                    <flux:menu.item wire:click="setTypeFilter('{{ $fKey }}')">{{ $fLabel }}</flux:menu.item>
+                    <flux:menu.item wire:click="setTypeFilter('{{ $fKey }}')"
+                                    class="{{ $typeFilter === $fKey ? 'bg-sky-50! dark:bg-sky-950/40! text-sky-700! dark:text-sky-300! font-semibold' : '' }}">
+                        <div class="flex items-center justify-between w-full gap-2">
+                            <span>{{ $fLabel }}</span>
+                            @if($typeFilter === $fKey)
+                                <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            @endif
+                        </div>
+                    </flux:menu.item>
                 @endforeach
             </flux:menu>
         </flux:dropdown>

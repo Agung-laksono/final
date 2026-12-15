@@ -51,3 +51,8 @@
 <div x-data @barcode-scanned.window="if (window.Livewire) { window.Livewire.dispatch('barcode-scanned', { code: $event.detail.code }); }"></div>
 <x-camera-scanner />
 
+{{-- Global System Update Countdown & Maintenance Lock Modal --}}
+@persist('system-update-lock-modal')
+    <x-system-update-lock-modal />
+@endpersist
+

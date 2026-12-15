@@ -72,6 +72,10 @@ new class extends Component {
     public $updatePhaseText = '';
     public $updateLogs = [];
     public $updateError = null;
+    public int $gracePeriodSeconds = 30;
+    public bool $isCountingDown = false;
+    public int $countdownRemaining = 0;
+    public ?string $countdownLockAtIso = null;
 
     public function mount() {
         $this->loadBackups();
@@ -108,6 +112,12 @@ new class extends Component {
             'github_branch' => $this->githubBranch,
             'system_public_path' => $this->systemPublicPath,
         ];
+
+        $updateService = app(\App\Services\UpdateService::class);
+        $activeLock = $updateService->getActiveUpdateLock();
+        if ($activeLock && (int) ($activeLock['user_id'] ?? 0) === (int) auth()->id()) {
+            $updateService->releaseUpdateLock();
+        }
 
         if (!empty($this->githubRepo)) {
             $this->fetchBranches();
@@ -254,7 +264,7 @@ new class extends Component {
 
     public function dismissUpdateOverlay(): void
     {
-        if ($this->isUpdating) {
+        if ($this->isUpdating || $this->isCountingDown) {
             return;
         }
 
@@ -265,7 +275,77 @@ new class extends Component {
         $this->updateError = null;
     }
 
-    public function startStepUpdate()
+    public function startStepUpdate(): void
+    {
+        if (empty($this->githubRepo) || $this->isUpdating || $this->isCountingDown) {
+            return;
+        }
+
+        $grace = max(0, min(120, (int) $this->gracePeriodSeconds));
+        if ($grace > 0) {
+            $targetSha = trim((string) ($this->selectedCommitSha ?: ($this->updateCheckResult['commit_sha'] ?? '')));
+            $shortSha = $targetSha !== '' ? substr($targetSha, 0, 7) : $this->githubBranch;
+            $updateService = app(\App\Services\UpdateService::class);
+            $status = $updateService->startUpdateCountdown(auth()->id(), $grace, $targetSha ?: null, $this->githubBranch);
+
+            $this->showUpdateOverlay = true;
+            $this->isCountingDown = true;
+            $this->isUpdating = false;
+            $this->countdownRemaining = (int) ($status['remaining_seconds'] ?? $grace);
+            $this->countdownLockAtIso = $status['lock_at'] ?? now()->addSeconds($grace)->toIso8601String();
+            $this->updatePhase = 0;
+            $this->updateProgress = 0;
+            $this->updatePhaseText = "Peringatan Hitung Mundur ({$grace} detik) menuju target {$shortSha}...";
+            $this->updateError = null;
+            $this->updateLogs = [];
+            $this->appendUpdateLog("Mengirim peringatan hitung mundur {$grace} detik ke semua pengguna aktif...");
+            $this->appendUpdateLog('Pengguna diberi waktu menyimpan pekerjaan sebelum Mode Pemeliharaan aktif.');
+
+            return;
+        }
+
+        $this->beginExecutionPhase(false);
+    }
+
+    public function cancelCountdown(): void
+    {
+        if (! $this->isCountingDown || $this->isUpdating) {
+            return;
+        }
+
+        app(\App\Services\UpdateService::class)->releaseUpdateLock();
+
+        $this->isCountingDown = false;
+        $this->countdownRemaining = 0;
+        $this->countdownLockAtIso = null;
+        $this->showUpdateOverlay = false;
+        $this->updatePhase = 0;
+        $this->updateProgress = 0;
+        $this->updatePhaseText = '';
+        $this->updateLogs = [];
+
+        \Flux::toast('Pembaruan dibatalkan. Akses pengguna tetap berjalan normal.', variant: 'warning');
+    }
+
+    public function skipCountdownAndStartNow(): void
+    {
+        if ($this->isUpdating) {
+            return;
+        }
+
+        $this->beginExecutionPhase(true);
+    }
+
+    public function promoteToExecution(): void
+    {
+        if ($this->isUpdating || ! $this->isCountingDown) {
+            return;
+        }
+
+        $this->beginExecutionPhase(true);
+    }
+
+    private function beginExecutionPhase(bool $fromCountdown = false): void
     {
         if (empty($this->githubRepo) || $this->isUpdating) {
             return;
@@ -274,18 +354,28 @@ new class extends Component {
         $targetSha = trim((string) ($this->selectedCommitSha ?: ($this->updateCheckResult['commit_sha'] ?? '')));
         $updateService = app(\App\Services\UpdateService::class);
 
+        $this->isCountingDown = false;
+        $this->countdownRemaining = 0;
+        $this->countdownLockAtIso = null;
         $this->showUpdateOverlay = true;
         $this->isUpdating = true;
         $this->updateError = null;
-        $this->updateLogs = [];
+        if (! $fromCountdown) {
+            $this->updateLogs = [];
+        }
         $this->updatePhase = 1;
         $this->updateProgress = 15;
         $shortSha = $targetSha !== '' ? substr($targetSha, 0, 7) : $this->githubBranch;
-        $this->updatePhaseText = "Fase 1/4: Cek kesiapan server & backup data (Target: {$shortSha})...";
-        $this->appendUpdateLog("Memulai pembaruan ke target {$shortSha} (branch {$this->githubBranch}).");
-        $this->appendUpdateLog('Mengunci akses pengguna lain selama proses pembaruan...');
+        $this->updatePhaseText = "Fase 1/3: Cek kesiapan server & backup data (Target: {$shortSha})...";
 
-        $updateService->acquireUpdateLock(auth()->id(), $targetSha ?: null);
+        if ($fromCountdown) {
+            $updateService->promoteCountdownToUpdating(auth()->id());
+        } else {
+            $updateService->acquireUpdateLock(auth()->id(), $targetSha ?: null, $this->githubBranch);
+        }
+
+        $this->appendUpdateLog("Mode Pemeliharaan aktif. Memulai pembaruan ke target {$shortSha} (branch {$this->githubBranch}).");
+        $this->appendUpdateLog('Seluruh akses pengguna lain & halaman login dikunci hingga pembaruan selesai.');
 
         $this->dispatch('run-update-step', step: 1);
     }
@@ -307,7 +397,7 @@ new class extends Component {
 
                 $this->updatePhase = 2;
                 $this->updateProgress = 45;
-                $this->updatePhaseText = "Fase 2/4: Mengunduh paket kode GitHub ({$shortSha})...";
+                $this->updatePhaseText = "Fase 2/3: Mengunduh paket kode GitHub ({$shortSha})...";
                 $this->appendUpdateLog("Mengunduh paket arsip {$shortSha} dari GitHub...");
                 $this->dispatch('run-update-step', step: 2);
             } elseif ($step == 2) {
@@ -315,8 +405,8 @@ new class extends Component {
                 $this->appendUpdateLog("Paket kode {$shortSha} berhasil diunduh & diverifikasi.", 'success');
 
                 $this->updatePhase = 3;
-                $this->updateProgress = 70;
-                $this->updatePhaseText = 'Fase 3/4: Mengekstrak & menyinkronkan berkas aplikasi serta aset web...';
+                $this->updateProgress = 75;
+                $this->updatePhaseText = 'Fase 3/3: Mengekstrak berkas, migrasi database & finalisasi...';
                 $this->appendUpdateLog('Mengekstrak dan mengganti berkas aplikasi & aset public...');
                 $this->dispatch('run-update-step', step: 3);
             } elseif ($step == 3) {
@@ -1040,13 +1130,23 @@ new class extends Component {
                                         }
                                     }">
                                         <div class="pt-3 border-t border-zinc-200 dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                            <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                                                Target: <span class="font-mono font-bold text-zinc-800 dark:text-zinc-200">{{ $activeCommit['short_sha'] ?? substr($selectedCommitSha ?: ($updateCheckResult['commit_sha'] ?? ''), 0, 7) }}</span>
-                                                &bull; Layar terkunci penuh selama proses berjalan.
+                                            <div class="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                                                <span>
+                                                    Target: <span class="font-mono font-bold text-zinc-800 dark:text-zinc-200">{{ $activeCommit['short_sha'] ?? substr($selectedCommitSha ?: ($updateCheckResult['commit_sha'] ?? ''), 0, 7) }}</span>
+                                                </span>
+                                                <span class="text-zinc-300 dark:text-zinc-700">&bull;</span>
+                                                <label class="inline-flex items-center gap-1.5">
+                                                    <span>Hitung Mundur:</span>
+                                                    <select wire:model.live="gracePeriodSeconds" class="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                                                        <option value="0">Langsung (0 dtk)</option>
+                                                        <option value="30">30 Detik (Disarankan)</option>
+                                                        <option value="60">60 Detik</option>
+                                                    </select>
+                                                </label>
                                             </div>
                                             <flux:button
                                                 wire:click="startStepUpdate"
-                                                wire:confirm="PERINGATAN: Sistem akan mengunci layar penuh, membuat backup otomatis, dan memasang kode commit {{ $activeCommit['short_sha'] ?? '' }} dari GitHub. Lanjutkan?"
+                                                wire:confirm="{{ $gracePeriodSeconds > 0 ? 'Sistem akan mengirim peringatan hitung mundur ' . $gracePeriodSeconds . ' detik ke pengguna lain sebelum mengaktifkan Mode Pemeliharaan & memasang commit ' . ($activeCommit['short_sha'] ?? '') . '. Lanjutkan?' : 'PERINGATAN: Sistem akan langsung mengaktifkan Mode Pemeliharaan, mengunci login/pengguna lain, membuat backup otomatis, dan memasang kode commit ' . ($activeCommit['short_sha'] ?? '') . '. Lanjutkan?' }}"
                                                 variant="{{ $isSelectedLatest && !$isSelectedInstalled ? 'primary' : 'outline' }}"
                                                 icon="arrow-down-tray"
                                                 class="shrink-0"
@@ -1429,27 +1529,78 @@ new class extends Component {
             aria-label="Proses Pembaruan Sistem Terkunci"
             x-data="{
                 beforeUnloadHandler: null,
+                clientError: null,
+                failHookCleanup: null,
+                countdownTimer: null,
+                secondsLeft: @js($countdownRemaining),
+                promoted: false,
+                syncCountdown() {
+                    if (!$wire.isCountingDown) {
+                        this.secondsLeft = 0;
+                        return;
+                    }
+                    const targetIso = $wire.countdownLockAtIso;
+                    if (!targetIso) {
+                        this.secondsLeft = Math.max(0, Number(this.secondsLeft) || 0);
+                        return;
+                    }
+                    const diff = Math.ceil((Date.parse(targetIso) - Date.now()) / 1000);
+                    this.secondsLeft = Math.max(0, diff);
+                    if (this.secondsLeft === 0 && !this.promoted && !$wire.isUpdating) {
+                        this.promoted = true;
+                        $wire.promoteToExecution();
+                    }
+                },
                 init() {
                     document.body.style.overflow = 'hidden';
                     this.beforeUnloadHandler = (e) => {
-                        if ($wire.isUpdating) {
+                        if (($wire.isUpdating || $wire.isCountingDown) && !this.clientError) {
                             e.preventDefault();
                             e.returnValue = 'Pembaruan sistem sedang berlangsung. Jangan tutup halaman ini.';
                             return e.returnValue;
                         }
                     };
                     window.addEventListener('beforeunload', this.beforeUnloadHandler);
+
+                    this.syncCountdown();
+                    this.countdownTimer = setInterval(() => {
+                        if ($wire.isCountingDown) {
+                            this.syncCountdown();
+                        } else {
+                            this.promoted = false;
+                        }
+                    }, 350);
+
+                    if (typeof Livewire !== 'undefined' && Livewire.hook) {
+                        this.failHookCleanup = Livewire.hook('request', ({ fail }) => {
+                            fail(({ status, preventDefault }) => {
+                                if ($wire.isUpdating) {
+                                    preventDefault();
+                                    window.onbeforeunload = null;
+                                    this.clientError = 'Server mengembalikan error HTTP ' + (status || '500') + ' saat langkah pembaruan berjalan. Muat ulang halaman untuk memulihkan kunci.';
+                                }
+                            });
+                        });
+                    }
                 },
                 destroy() {
                     document.body.style.removeProperty('overflow');
+                    if (this.countdownTimer) {
+                        clearInterval(this.countdownTimer);
+                        this.countdownTimer = null;
+                    }
                     if (this.beforeUnloadHandler) {
                         window.removeEventListener('beforeunload', this.beforeUnloadHandler);
                         this.beforeUnloadHandler = null;
                     }
+                    if (typeof this.failHookCleanup === 'function') {
+                        this.failHookCleanup();
+                        this.failHookCleanup = null;
+                    }
                 }
             }"
             @keydown.window="
-                if ($wire.isUpdating && ($event.key === 'Escape' || $event.key === 'F5' || (($event.metaKey || $event.ctrlKey) && $event.key.toLowerCase() === 'r'))) {
+                if (($wire.isUpdating || $wire.isCountingDown) && !clientError && ($event.key === 'Escape' || $event.key === 'F5' || (($event.metaKey || $event.ctrlKey) && $event.key.toLowerCase() === 'r'))) {
                     $event.preventDefault();
                     $event.stopPropagation();
                 }
@@ -1458,11 +1609,13 @@ new class extends Component {
         >
             <div class="w-full max-w-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
                 {{-- Overlay Header --}}
-                <div class="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 {{ $updateError ? 'bg-rose-50/70 dark:bg-rose-950/30' : ($updatePhase === 5 ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-indigo-50/70 dark:bg-indigo-950/30') }}">
+                <div class="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 {{ $updateError ? 'bg-rose-50/70 dark:bg-rose-950/30' : ($isCountingDown ? 'bg-amber-50/80 dark:bg-amber-950/30' : ($updatePhase === 5 ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-indigo-50/70 dark:bg-indigo-950/30')) }}">
                     <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 {{ $updateError ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300' : ($updatePhase === 5 ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300' : 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300') }}">
+                        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 {{ $updateError ? 'bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300' : ($isCountingDown ? 'bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-300' : ($updatePhase === 5 ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300' : 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300')) }}">
                             @if($updateError)
                                 <flux:icon.exclamation-triangle class="w-6 h-6" />
+                            @elseif($isCountingDown)
+                                <flux:icon.clock class="w-6 h-6 animate-pulse" />
                             @elseif($updatePhase === 5)
                                 <flux:icon.check-circle class="w-6 h-6" />
                             @else
@@ -1471,11 +1624,13 @@ new class extends Component {
                         </div>
                         <div class="min-w-0">
                             <h3 class="text-base sm:text-lg font-bold text-zinc-900 dark:text-white truncate">
-                                {{ $updateError ? 'Pembaruan Sistem Gagal' : ($updatePhase === 5 ? 'Pembaruan Sistem Selesai' : 'Pembaruan Sistem Sedang Berlangsung') }}
+                                {{ $updateError ? 'Pembaruan Sistem Gagal' : ($isCountingDown ? 'Peringatan Hitung Mundur Aktif' : ($updatePhase === 5 ? 'Pembaruan Sistem Selesai' : 'Pembaruan Sistem Sedang Berlangsung')) }}
                             </h3>
                             <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                                @if($isUpdating)
-                                    Akses layar terkunci &bull; Jangan tutup atau muat ulang browser hingga selesai.
+                                @if($isCountingDown)
+                                    Pengguna lain menerima peringatan untuk menyimpan pekerjaan. Mode Pemeliharaan otomatis aktif saat hitungan habis.
+                                @elseif($isUpdating)
+                                    Mode Pemeliharaan aktif &bull; Jangan tutup atau muat ulang browser hingga selesai.
                                 @elseif($updatePhase === 5)
                                     Kunci sistem dibuka &bull; Halaman akan dimuat ulang otomatis...
                                 @else
@@ -1486,14 +1641,36 @@ new class extends Component {
                     </div>
 
                     <div class="text-right shrink-0">
-                        <span class="font-mono text-2xl font-black {{ $updateError ? 'text-rose-600 dark:text-rose-400' : ($updatePhase === 5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400') }}">
-                            {{ $updateProgress }}%
-                        </span>
+                        @if($isCountingDown)
+                            <span class="font-mono text-2xl font-black text-amber-600 dark:text-amber-400" x-text="secondsLeft + 's'">
+                                {{ $countdownRemaining }}s
+                            </span>
+                        @else
+                            <span class="font-mono text-2xl font-black {{ $updateError ? 'text-rose-600 dark:text-rose-400' : ($updatePhase === 5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400') }}">
+                                {{ $updateProgress }}%
+                            </span>
+                        @endif
                     </div>
                 </div>
 
                 {{-- Overlay Body --}}
                 <div class="p-6 space-y-5">
+                    @if($isCountingDown)
+                        <div class="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div class="space-y-1">
+                                <div class="text-sm font-bold text-amber-900 dark:text-amber-200">
+                                    Mengunci aplikasi dalam <span class="font-mono text-base underline decoration-amber-500" x-text="secondsLeft + ' detik'">{{ $countdownRemaining }} detik</span>...
+                                </div>
+                                <p class="text-xs text-amber-700 dark:text-amber-300/90 leading-relaxed">
+                                    Begitu hitungan mencapai 0, seluruh sesi staf dan halaman login akan dialihkan ke <strong>Mode Pemeliharaan</strong> secara otomatis.
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                <flux:button wire:click="cancelCountdown" variant="outline" size="sm">Batalkan</flux:button>
+                                <flux:button wire:click="skipCountdownAndStartNow" variant="primary" size="sm" icon="bolt">Kunci &amp; Mulai Sekarang</flux:button>
+                            </div>
+                        </div>
+                    @endif
                     {{-- Progress Bar & Current Phase --}}
                     <div>
                         <div class="flex items-center justify-between text-xs font-semibold mb-2">
@@ -1508,16 +1685,15 @@ new class extends Component {
                         </div>
                     </div>
 
-                    {{-- 4 Phase Stepper --}}
+                    {{-- 3 Phase Stepper --}}
                     @php
                         $phases = [
                             1 => 'Backup Data',
                             2 => 'Unduh GitHub ZIP',
-                            3 => 'Pasang Berkas & Aset',
-                            4 => 'Migrasi & Cache',
+                            3 => 'Pasang & Finalisasi',
                         ];
                     @endphp
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         @foreach($phases as $num => $label)
                             @php
                                 $done = $updatePhase > $num || $updatePhase === 5;
@@ -1546,6 +1722,16 @@ new class extends Component {
                                 </span>
                             </div>
                         @endforeach
+                    </div>
+
+                    <div x-show="clientError" x-cloak class="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 space-y-3">
+                        <div>
+                            <div class="font-bold mb-1">Koneksi / Server Terputus</div>
+                            <div x-text="clientError"></div>
+                        </div>
+                        <div class="flex justify-end">
+                            <flux:button type="button" variant="primary" x-on:click="window.onbeforeunload = null; window.location.reload();">Muat Ulang Halaman</flux:button>
+                        </div>
                     </div>
 
                     @if($updateError)

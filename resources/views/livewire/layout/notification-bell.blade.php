@@ -168,23 +168,21 @@ new class extends Component {
 
 <div {{ $attributes }}>
     <audio id="notif-sound" src="/notification.mp3" preload="auto"></audio>
-    <flux:dropdown position="top" align="start">
-        <flux:sidebar.item class="relative cursor-pointer w-full text-start {{ $unreadCount > 0 ? 'bell-has-unread' : '' }}" data-flux-sidebar-action>
-            <x-slot:icon>
-                <div class="relative">
-                    <flux:icon.bell class="size-4 text-zinc-500 dark:text-white/80 group-hover:text-zinc-800 dark:group-hover:text-white" />
-                    @if ($unreadCount > 0)
-                        <span class="absolute -left-1.5 -top-2 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-red-500 border border-white dark:border-zinc-900 text-[9px] font-bold text-white shadow pointer-events-none z-10">
-                            {{ $unreadCount > 9 ? '9+' : $unreadCount }}
-                        </span>
-                    @endif
-                </div>
-            </x-slot:icon>
-            {{ __('Notifikasi') }}
-        </flux:sidebar.item>
+    <flux:dropdown position="bottom" align="end">
+        <button type="button"
+                aria-label="{{ __('Notifikasi') }}"
+                title="{{ __('Notifikasi') }}"
+                class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white transition-colors {{ $unreadCount > 0 ? 'bell-has-unread border-rose-200/80 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/20' : '' }}">
+            <flux:icon.bell class="size-4 shrink-0" />
+            @if ($unreadCount > 0)
+                <span class="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-rose-500 border-2 border-white dark:border-zinc-900 text-[9px] font-extrabold text-white shadow-xs pointer-events-none z-10 leading-none">
+                    {{ $unreadCount > 99 ? '99+' : $unreadCount }}
+                </span>
+            @endif
+        </button>
 
         <!-- pop up notifikasi -->
-        <flux:menu class="w-80 sm:w-96 p-0 overflow-hidden bg-gray-100">
+        <flux:menu class="w-80 sm:w-96 p-0 overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700/80 shadow-xl">
             {{-- Header --}}
             <div class="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex justify-between items-center bg-zinc-50 dark:bg-zinc-800/50">
                 <h3 class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">{{ __('Notifikasi') }}</h3>

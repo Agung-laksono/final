@@ -153,6 +153,17 @@ select:focus[data-flux-control] {
     display: none !important;
 }
 
+/* Hide scrollbars cleanly while keeping scrollability */
+.no-scrollbar::-webkit-scrollbar,
+.hide-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar,
+.hide-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
 /* Global Custom Scrollbars with Dark Mode Support */
 .custom-scrollbar::-webkit-scrollbar,
 .chat-scroll::-webkit-scrollbar {

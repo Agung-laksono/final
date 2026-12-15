@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\SystemUpdateLockChanged;
 use App\Models\Setting;
 use Exception;
 use Illuminate\Support\Facades\Artisan;
@@ -14,6 +15,8 @@ use ZipArchive;
 class UpdateService
 {
     public const UPDATE_LOCK_CACHE_KEY = 'system_updating_lock';
+
+    public const UPDATE_LOCK_FILE = 'framework/system_updating.lock';
 
     private $tempZipPath;
 
@@ -146,25 +149,215 @@ class UpdateService
         }
     }
 
-    public function acquireUpdateLock(?int $userId, ?string $targetSha = null): void
+    public static function getLockFilePath(): string
     {
-        Cache::put(self::UPDATE_LOCK_CACHE_KEY, [
+        return storage_path(self::UPDATE_LOCK_FILE);
+    }
+
+    /**
+     * Mulai masa hitung mundur (grace period) sebelum maintenance mode terkunci.
+     *
+     * @return array<string, mixed>
+     */
+    public function startUpdateCountdown(?int $userId, int $graceSeconds = 30, ?string $targetSha = null, ?string $branch = null): array
+    {
+        $graceSeconds = max(0, min(120, $graceSeconds));
+        if ($graceSeconds === 0) {
+            return $this->acquireUpdateLock($userId, $targetSha, $branch);
+        }
+
+        $now = now();
+        $lockAt = $now->copy()->addSeconds($graceSeconds);
+
+        $payload = [
+            'phase' => 'countdown',
             'user_id' => $userId,
-            'target_sha' => $targetSha,
-            'started_at' => now()->toIso8601String(),
-        ], now()->addMinutes(5));
+            'target_sha' => $targetSha ? substr($targetSha, 0, 7) : null,
+            'branch' => $branch,
+            'grace_seconds' => $graceSeconds,
+            'started_at' => $now->toIso8601String(),
+            'lock_at' => $lockAt->toIso8601String(),
+            'expires_at' => $lockAt->copy()->addSeconds(120)->toIso8601String(),
+        ];
+
+        $this->writeLockFile($payload);
+        $publicPayload = $this->getPublicStatusPayload();
+        SystemUpdateLockChanged::safeDispatch($publicPayload);
+
+        return $publicPayload;
+    }
+
+    /**
+     * Aktifkan kunci maintenance penuh saat pembaruan berjalan.
+     *
+     * @return array<string, mixed>
+     */
+    public function acquireUpdateLock(?int $userId, ?string $targetSha = null, ?string $branch = null): array
+    {
+        $now = now();
+        $payload = [
+            'phase' => 'updating',
+            'user_id' => $userId,
+            'target_sha' => $targetSha ? substr($targetSha, 0, 7) : null,
+            'branch' => $branch,
+            'grace_seconds' => 0,
+            'started_at' => $now->toIso8601String(),
+            'lock_at' => $now->toIso8601String(),
+            'expires_at' => $now->copy()->addMinutes(5)->toIso8601String(),
+        ];
+
+        $this->writeLockFile($payload);
+        $publicPayload = $this->getPublicStatusPayload();
+        SystemUpdateLockChanged::safeDispatch($publicPayload);
+
+        return $publicPayload;
+    }
+
+    /**
+     * Promosikan fase countdown menjadi updating penuh (dipanggil saat waktu habis atau skip).
+     *
+     * @return array<string, mixed>
+     */
+    public function promoteCountdownToUpdating(?int $userId = null): array
+    {
+        $current = $this->readRawLockFile();
+        if (! is_array($current)) {
+            return $this->acquireUpdateLock($userId);
+        }
+
+        $now = now();
+        $current['phase'] = 'updating';
+        $current['grace_seconds'] = 0;
+        $current['user_id'] = $current['user_id'] ?? $userId;
+        $current['lock_at'] = $now->toIso8601String();
+        $current['expires_at'] = $now->copy()->addMinutes(5)->toIso8601String();
+
+        $this->writeLockFile($current);
+        $publicPayload = $this->getPublicStatusPayload();
+        SystemUpdateLockChanged::safeDispatch($publicPayload);
+
+        return $publicPayload;
     }
 
     public function releaseUpdateLock(): void
     {
+        $path = self::getLockFilePath();
+        if (File::exists($path)) {
+            File::delete($path);
+        }
         Cache::forget(self::UPDATE_LOCK_CACHE_KEY);
+
+        SystemUpdateLockChanged::safeDispatch($this->getPublicStatusPayload());
     }
 
     public function getActiveUpdateLock(): ?array
     {
-        $lock = Cache::get(self::UPDATE_LOCK_CACHE_KEY);
+        $lock = $this->readRawLockFile();
+        if (! is_array($lock)) {
+            return null;
+        }
 
-        return is_array($lock) ? $lock : null;
+        $nowTs = now()->timestamp;
+        $expiresTs = isset($lock['expires_at']) ? strtotime((string) $lock['expires_at']) : false;
+        if ($expiresTs !== false && $nowTs > $expiresTs) {
+            $this->releaseUpdateLockQuietly();
+
+            return null;
+        }
+
+        $lockAtTs = isset($lock['lock_at']) ? strtotime((string) $lock['lock_at']) : false;
+        if (($lock['phase'] ?? 'updating') === 'countdown' && $lockAtTs !== false && $nowTs >= $lockAtTs) {
+            $lock['phase'] = 'updating';
+        }
+
+        return $lock;
+    }
+
+    public function isLockedForMaintenance(?array $lock = null): bool
+    {
+        $lock ??= $this->getActiveUpdateLock();
+
+        return is_array($lock) && ($lock['phase'] ?? 'updating') === 'updating';
+    }
+
+    /**
+     * Payload ringkas & aman untuk polling /system-update-status dan Echo broadcast.
+     *
+     * @return array<string, mixed>
+     */
+    public function getPublicStatusPayload(): array
+    {
+        $lock = $this->getActiveUpdateLock();
+        if (! is_array($lock)) {
+            return [
+                'active' => false,
+                'phase' => 'idle',
+                'updating' => false,
+                'remaining_seconds' => 0,
+                'lock_at' => null,
+                'target_sha' => null,
+                'branch' => null,
+                'user_id' => null,
+            ];
+        }
+
+        $phase = (string) ($lock['phase'] ?? 'updating');
+        $lockAtTs = isset($lock['lock_at']) ? strtotime((string) $lock['lock_at']) : false;
+        $remaining = ($phase === 'countdown' && $lockAtTs !== false)
+            ? max(0, $lockAtTs - now()->timestamp)
+            : 0;
+
+        if ($phase === 'countdown' && $remaining === 0) {
+            $phase = 'updating';
+        }
+
+        return [
+            'active' => true,
+            'phase' => $phase,
+            'updating' => $phase === 'updating',
+            'remaining_seconds' => $remaining,
+            'lock_at' => $lock['lock_at'] ?? null,
+            'target_sha' => $lock['target_sha'] ?? null,
+            'branch' => $lock['branch'] ?? null,
+            'user_id' => $lock['user_id'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function writeLockFile(array $payload): void
+    {
+        $path = self::getLockFilePath();
+        File::ensureDirectoryExists(dirname($path));
+        File::put($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        Cache::put(self::UPDATE_LOCK_CACHE_KEY, $payload, now()->addMinutes(5));
+    }
+
+    private function readRawLockFile(): ?array
+    {
+        $path = self::getLockFilePath();
+        if (! is_file($path)) {
+            return null;
+        }
+
+        $raw = @file_get_contents($path);
+        if (! is_string($raw) || $raw === '') {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function releaseUpdateLockQuietly(): void
+    {
+        $path = self::getLockFilePath();
+        if (File::exists($path)) {
+            File::delete($path);
+        }
+        Cache::forget(self::UPDATE_LOCK_CACHE_KEY);
     }
 
     public function recordUpdateHistory(?string $fromSha, ?string $toSha, string $branch, string $status, ?string $note = null, ?int $actorId = null): void

@@ -1,6 +1,8 @@
 <x-layouts::auth.simple :title="$title ?? null">
     {{ $slot }}
-    
+
+    <x-system-update-lock-modal />
+
     <script>
         // Mencegah fungsi tombol back secara agresif (memaksa user menggunakan menu UI)
         history.pushState(null, null, window.location.href);

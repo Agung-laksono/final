@@ -2,10 +2,12 @@
 
 use App\Http\Middleware\BlockDuringSystemUpdate;
 use App\Http\Middleware\TrackUserActivity;
+use App\Services\UpdateService;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
@@ -17,6 +19,13 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
+        then: function (): void {
+            Route::get('/system-update-status', function (UpdateService $updater) {
+                return response()
+                    ->json($updater->getPublicStatusPayload())
+                    ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+            })->name('system.update-status');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->validateCsrfTokens(except: [

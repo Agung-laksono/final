@@ -54,16 +54,17 @@
         getEls();
         clearInterval(progressTimer);
         if (barEl) barEl.style.width = '100%';
-        // Ditahan 4 detik agar Bapak bisa lihat dulu
+        if (loaderEl) {
+            loaderEl.style.pointerEvents = 'none';
+        }
         setTimeout(function() {
             if (loaderEl) {
                 loaderEl.style.opacity = '0';
-                loaderEl.style.pointerEvents = 'none';
             }
             setTimeout(function() {
                 if (barEl) barEl.style.width = '0%';
-            }, 300);
-        }, 4000);
+            }, 220);
+        }, 120);
     }
 
     // Livewire 4 events

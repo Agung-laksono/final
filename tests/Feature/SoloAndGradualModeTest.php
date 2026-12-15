@@ -12,6 +12,7 @@ use App\Services\VoidService;
 use Database\Seeders\NavigationItemSeeder;
 use Database\Seeders\RolePermissionSeeder;
 use Database\Seeders\WorkflowSettingSeeder;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -2275,6 +2276,7 @@ test('system update service supports 4 recent commits, SHA downloads, maintenanc
         ->assertSee('2222222')
         ->assertSee('3333333')
         ->assertDontSee('id="system-update-lock-overlay"', false)
+        ->set('gracePeriodSeconds', 0)
         ->set('selectedCommitSha', '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
         ->assertSee('Pasang Ulang Versi Ini')
         ->call('startStepUpdate')
@@ -2284,11 +2286,143 @@ test('system update service supports 4 recent commits, SHA downloads, maintenanc
         ->assertSee('Pembaruan Sistem Sedang Berlangsung')
         ->assertDispatched('run-update-step', step: 1);
 
-    // Other users receive 503 maintenance lock while update is active, admin still passes
-    $this->actingAs($otherUser)->get(route('dashboard'))->assertStatus(503);
-    $this->actingAs($admin)->get(route('settings.system'))->assertOk();
-
-    // Release lock & verify other user recovers
-    $service->releaseUpdateLock();
+    try {
+        // Other users receive 503 maintenance lock while update is active, admin still passes
+        $this->actingAs($otherUser)->get(route('dashboard'))->assertStatus(503)->assertHeader('X-System-Updating', '1');
+        $this->actingAs($admin)->get(route('settings.system'))->assertOk();
+    } finally {
+        // Release lock & verify other user recovers
+        $service->releaseUpdateLock();
+    }
     $this->actingAs($otherUser)->get(route('dashboard'))->assertOk();
+});
+
+test('system update countdown warns users then locks login and routes in maintenance mode when countdown reaches zero', function () {
+    Http::fake([
+        'api.github.com/repos/Agung-laksono/final/branches*' => Http::response([['name' => 'main']], 200),
+        'api.github.com/repos/Agung-laksono/final/commits*' => Http::response([
+            [
+                'sha' => 'aaaaaaa111111111111111111111111111111111',
+                'html_url' => 'https://github.com/Agung-laksono/final/commit/aaaaaaa',
+                'commit' => [
+                    'message' => 'feat: countdown maintenance mode',
+                    'author' => ['name' => 'Agung', 'date' => '2026-12-14T09:00:00Z'],
+                ],
+            ],
+            [
+                'sha' => 'bbbbbbb222222222222222222222222222222222',
+                'html_url' => 'https://github.com/Agung-laksono/final/commit/bbbbbbb',
+                'commit' => [
+                    'message' => 'chore: baseline',
+                    'author' => ['name' => 'Agung', 'date' => '2026-12-14T08:00:00Z'],
+                ],
+            ],
+        ], 200),
+    ]);
+
+    $service = app(UpdateService::class);
+    $admin = User::factory()->create();
+    $admin->assignRole('Super Admin');
+    $staff = User::factory()->create();
+    $staff->assignRole('Staf Sales');
+
+    try {
+        $this->actingAs($admin);
+
+        // 1. Mulai dengan hitung mundur 30 detik
+        $component = Volt::test('settings.system')
+            ->set('gracePeriodSeconds', 30)
+            ->call('startStepUpdate')
+            ->assertSet('isCountingDown', true)
+            ->assertSet('isUpdating', false)
+            ->assertSet('showUpdateOverlay', true)
+            ->assertSee('Peringatan Hitung Mundur Aktif')
+            ->assertSee('Batalkan')
+            ->assertSee('Kunci & Mulai Sekarang');
+
+        // 2. Endpoint status melaporkan fase countdown; user lain & /login tetap 200 OK dengan modal global terpasang
+        $this->getJson(route('system.update-status'))
+            ->assertOk()
+            ->assertJson([
+                'active' => true,
+                'phase' => 'countdown',
+                'updating' => false,
+            ]);
+
+        $this->actingAs($staff)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('id="system-update-lock-modal-root"', false);
+
+        auth()->logout();
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('id="system-update-lock-modal-root"', false);
+
+        // 3. Test pembatalan sebelum waktu habis mengembalikan status idle
+        $this->actingAs($admin);
+        $component->call('cancelCountdown')
+            ->assertSet('isCountingDown', false)
+            ->assertSet('showUpdateOverlay', false);
+
+        $this->getJson(route('system.update-status'))
+            ->assertOk()
+            ->assertJson([
+                'active' => false,
+                'phase' => 'idle',
+                'updating' => false,
+            ]);
+
+        // 4. Hitung mundur 0 / skipCountdownAndStartNow mengunci aplikasi & login menjadi 503 Maintenance Mode
+        $component->set('gracePeriodSeconds', 30)
+            ->call('startStepUpdate')
+            ->assertSet('isCountingDown', true)
+            ->call('skipCountdownAndStartNow')
+            ->assertSet('isCountingDown', false)
+            ->assertSet('isUpdating', true)
+            ->assertDispatched('run-update-step', step: 1);
+
+        // File lock harus tahan terhadap cache:clear / flush (bagian dari optimize:clear)
+        Artisan::call('cache:clear');
+        cache()->flush();
+        expect($service->isLockedForMaintenance())->toBeTrue();
+
+        $this->getJson(route('system.update-status'))
+            ->assertOk()
+            ->assertJson([
+                'active' => true,
+                'phase' => 'updating',
+                'updating' => true,
+            ]);
+
+        // Staf, guest /login, maupun JSON request ditahan dengan 503 + header X-System-Updating: 1
+        $this->actingAs($staff)->get(route('dashboard'))
+            ->assertStatus(503)
+            ->assertHeader('X-System-Updating', '1');
+
+        $this->actingAs($staff)->getJson(route('dashboard'))
+            ->assertStatus(503)
+            ->assertHeader('X-System-Updating', '1');
+
+        auth()->logout();
+        $this->get(route('login'))
+            ->assertStatus(503)
+            ->assertHeader('X-System-Updating', '1');
+
+        // Admin yang menjalankan update tetap memiliki akses ke /settings/system
+        $this->actingAs($admin)->get(route('settings.system'))->assertOk();
+    } finally {
+        $service->releaseUpdateLock();
+    }
+
+    // Setelah kunci dilepas, semua halaman & login kembali normal
+    auth()->logout();
+    $this->get(route('login'))->assertOk();
+    $this->actingAs($staff)->get(route('dashboard'))->assertOk();
+    $this->getJson(route('system.update-status'))
+        ->assertOk()
+        ->assertJson([
+            'active' => false,
+            'phase' => 'idle',
+            'updating' => false,
+        ]);
 });
