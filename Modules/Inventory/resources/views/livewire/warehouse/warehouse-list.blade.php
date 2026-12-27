@@ -52,30 +52,17 @@ $setViewMode = function ($mode) {
 ?>
 
 <div>
-    {{-- Smart Sticky Header --}}
-    <x-sticky-header class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
-        <div class="hidden md:block">
-            <flux:heading size="lg">Pengelolaan Gudang</flux:heading>
-            <flux:subheading>Daftar seluruh gudang (warehouse) untuk penempatan stok barang.</flux:subheading>
-        </div>
-        <div class="flex items-center gap-3">
-            {{-- Search Bar --}}
-            <div class="w-full sm:w-64">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari gudang..." />
-            </div>
+    {{-- Header Terintegrasi (Dock ke Header Utama pada Mode Sidebar Desktop) --}}
+    <x-table.header searchModel="search" searchPlaceholder="Cari gudang...">
+        {{-- Toggle View --}}
+        <x-grid-or-table wire:model="viewMode" :mode="$viewMode" />
 
-            {{-- Toggle View --}}
-            <x-grid-or-table wire:model="viewMode" :mode="$viewMode" />
-
-            @can('inventory.warehouse.create')
-            <flux:button x-on:click="$dispatch('open-warehouse-form')" variant="primary" icon="plus">
-                <span class="hidden md:inline">
-                    Gudang
-                </span>
-            </flux:button>
-            @endcan
-        </div>
-    </x-sticky-header>
+        @can('inventory.warehouse.create')
+        <flux:button x-on:click="$dispatch('open-warehouse-form')" variant="primary" size="sm" icon="plus" class="shrink-0">
+            <span class="hidden sm:inline">Gudang</span>
+        </flux:button>
+        @endcan
+    </x-table.header>
 
     @if ($viewMode === 'table')
         {{-- Tampilan Tabel --}}

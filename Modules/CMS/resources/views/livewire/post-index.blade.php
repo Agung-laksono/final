@@ -37,18 +37,11 @@ new class extends Component {
             <flux:breadcrumbs.item>Kelola CMS</flux:breadcrumbs.item>
         </flux:breadcrumbs>
 
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-            <div>
-                <flux:heading size="xl" level="1">Pengumuman & Dokumentasi</flux:heading>
-                <flux:subheading>Kelola artikel publik, pengumuman internal, dan dokumentasi sistem.</flux:subheading>
-            </div>
-            <flux:button href="{{ route('cms.posts.create') }}" variant="primary" icon="plus" class="w-full sm:w-auto">Buat Baru</flux:button>
-        </div>
+        <x-table.header searchModel="search" searchPlaceholder="Cari judul artikel...">
+            <flux:button href="{{ route('cms.posts.create') }}" wire:navigate variant="primary" size="sm" icon="plus" class="shrink-0">Buat Baru</flux:button>
+        </x-table.header>
 
         <flux:card>
-            <div class="flex items-center gap-4 mb-4 w-full">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari judul artikel..." class="w-full sm:max-w-md" />
-            </div>
 
             @if($posts->isEmpty())
                 <div class="flex flex-col items-center justify-center py-12 px-4 border-2 border-dashed border-zinc-200 dark:border-zinc-700 rounded-xl my-4 bg-zinc-50 dark:bg-zinc-800/50">

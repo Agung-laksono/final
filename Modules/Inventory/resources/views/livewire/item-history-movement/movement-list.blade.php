@@ -61,49 +61,62 @@ on([
 
 ?>
 
-<div>
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-            <flux:heading size="xl">{{ __('Riwayat Mutasi (Kartu Stok)') }}</flux:heading>
-            <flux:subheading>{{ __('Pantau semua pergerakan masuk, keluar, dan transfer barang.') }}</flux:subheading>
-        </div>
-        <flux:button variant="outline" icon="arrow-path" wire:click="resetFilters">
-            {{ __('Reset Filter') }}
-        </flux:button>
-    </div>
+@php
+    $hasMovementFilter = !empty($warehouse_id) || !empty($type) || !empty($date_start) || !empty($date_end);
+@endphp
 
-    <!-- Filters -->
-    <div class="bg-white border dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 p-4 rounded-xl mb-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div class="lg:col-span-2">
-            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari barang atau no referensi..." />
-        </div>
-        <div class="lg:col-span-3 grid grid-cols-1 sm:grid-cols-16 gap-4">
-            <div class="sm:col-span-4">
-                <flux:select wire:model.live="warehouse_id" placeholder="Semua Gudang">
-                    <flux:select.option value="">Semua Gudang</flux:select.option>
-                    @foreach($warehouses as $warehouse)
-                        <flux:select.option value="{{ $warehouse->id }}">{{ $warehouse->name }}</flux:select.option>
-                    @endforeach
-                </flux:select>
-            </div>
-            <div class="sm:col-span-4">
-                <flux:select wire:model.live="type" placeholder="Semua Tipe">
-                    <flux:select.option value="">Semua Tipe</flux:select.option>
-                    <flux:select.option value="in">Masuk (In)</flux:select.option>
-                    <flux:select.option value="out">Keluar (Out)</flux:select.option>
-                    <flux:select.option value="transfer_in">Transfer Masuk</flux:select.option>
-                    <flux:select.option value="transfer_out">Transfer Keluar</flux:select.option>
-                    <flux:select.option value="adjustment_plus">Penyesuaian (+)</flux:select.option>
-                    <flux:select.option value="adjustment_minus">Penyesuaian (-)</flux:select.option>
-                </flux:select>
-            </div>
-            <div class="sm:col-span-6 flex items-center gap-2 xl:gap-1 ">
-                <flux:input type="date" wire:model.live="date_start" class="w-full" aria-label="Mulai Tanggal" />
-                <span class="text-zinc-500 inline xl:hidden">-</span>
-                <flux:input type="date" wire:model.live="date_end" class="w-full" aria-label="Sampai Tanggal" />
-            </div>
-        </div>
-    </div>
+<div>
+    <x-table.header searchModel="search" searchPlaceholder="Cari barang atau no referensi...">
+        <flux:dropdown position="bottom" align="end" class="shrink-0">
+            <button type="button"
+                    title="Filter Riwayat Mutasi"
+                    aria-label="Filter Riwayat Mutasi"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $hasMovementFilter ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                @if($hasMovementFilter)
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                @endif
+            </button>
+
+            <flux:menu class="!p-0 !border-0 !bg-transparent !shadow-none !w-[max-content] !min-w-0">
+                <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-2xl rounded-2xl w-[88vw] sm:w-[340px] p-4 space-y-3">
+                    <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Filter Mutasi</span>
+                        @if($hasMovementFilter || !empty($search))
+                            <button type="button" wire:click="resetFilters" class="text-[11px] font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 flex items-center gap-1">
+                                <flux:icon.arrow-path class="w-3 h-3" />
+                                Reset
+                            </button>
+                        @endif
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <flux:select wire:model.live="warehouse_id" label="Gudang" placeholder="Semua Gudang">
+                            <flux:select.option value="">Semua Gudang</flux:select.option>
+                            @foreach($warehouses as $warehouse)
+                                <flux:select.option value="{{ $warehouse->id }}">{{ $warehouse->name }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+
+                        <flux:select wire:model.live="type" label="Tipe Mutasi" placeholder="Semua Tipe">
+                            <flux:select.option value="">Semua Tipe</flux:select.option>
+                            <flux:select.option value="in">Masuk (In)</flux:select.option>
+                            <flux:select.option value="out">Keluar (Out)</flux:select.option>
+                            <flux:select.option value="transfer_in">Transfer Masuk</flux:select.option>
+                            <flux:select.option value="transfer_out">Transfer Keluar</flux:select.option>
+                            <flux:select.option value="adjustment_plus">Penyesuaian (+)</flux:select.option>
+                            <flux:select.option value="adjustment_minus">Penyesuaian (-)</flux:select.option>
+                        </flux:select>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <flux:input type="date" wire:model.live="date_start" label="Dari Tanggal" />
+                            <flux:input type="date" wire:model.live="date_end" label="Sampai Tanggal" />
+                        </div>
+                    </div>
+                </div>
+            </flux:menu>
+        </flux:dropdown>
+    </x-table.header>
 
     <div class="bg-white border dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden pl-3">
         <div class="overflow-x-auto">

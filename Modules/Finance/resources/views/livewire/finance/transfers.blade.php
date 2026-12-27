@@ -150,15 +150,11 @@ on(['echo:kanban,KanbanUpdated' => '$refresh']);
 ?>
 
 <div class="space-y-6">
-    <div class="flex justify-between items-center">
-        <div>
-            <flux:heading size="xl">Mutasi & Transfer Internal</flux:heading>
-            <flux:subheading>Kelola perpindahan dana antar akun kas/bank secara aman.</flux:subheading>
-        </div>
-        <flux:button variant="primary" icon="arrows-right-left" wire:click="$set('showTransferModal', true)"> 
+    <x-table.header>
+        <flux:button variant="primary" size="sm" icon="arrows-right-left" wire:click="$set('showTransferModal', true)" class="shrink-0">
             Buat Mutasi Baru
- </flux:button>
-    </div>
+        </flux:button>
+    </x-table.header>
 
     <!-- Menunggu Konfirmasi Saya (Incoming) -->
     @if($this->incomingTransfers->count() > 0)

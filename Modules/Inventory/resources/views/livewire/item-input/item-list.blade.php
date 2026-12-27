@@ -201,162 +201,161 @@ $delete = function (Item $item) {
         }
     }
 }">
-    {{-- Smart Sticky Header --}}
-    <x-sticky-header class="flex flex-col mb-6 gap-4">
-        <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 w-full">
-            <div class="hidden lg:block w-max">
-                <flux:heading size="lg">Pengelolaan Barang</flux:heading>
-                <flux:subheading>Daftar seluruh inventaris barang yang tersedia.</flux:subheading>
-            </div>
-            
-            <div x-data="{ searchFocused: false }" class="flex items-center w-full lg:w-auto gap-2 sm:gap-3 flex-1 lg:flex-none">
-                {{-- Search Bar --}}
-                <div class="flex-1 w-full lg:w-64 transition-all duration-300 ease-out">
-                    <flux:input 
-                        x-on:focus="searchFocused = window.innerWidth < 1024" 
-                        x-on:blur="searchFocused = false"
-                        wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari barang..." />
-                </div>
+    @php
+        $hasActiveItemFilter = ($quickFilter ?? 'all') !== 'all'
+            || !empty($filterType)
+            || !empty($filterCategory)
+            || !empty($filterSubCategory)
+            || !empty($filterWarehouse)
+            || !empty($filterCreator)
+            || ($filterStock ?? 'all') !== 'all'
+            || ($filterStatus ?? 'all') !== 'all'
+            || (bool) ($filterOrdered ?? false);
+    @endphp
 
-                {{-- Action Buttons --}}
-                <div class="flex items-center transition-all duration-300 ease-out origin-right overflow-hidden"
-                     :class="searchFocused ? 'max-w-0 opacity-0 scale-95 !gap-0' : 'max-w-[400px] opacity-100 scale-100 gap-2 sm:gap-3'">
-                    <flux:dropdown position="bottom" align="end">
-                        <flux:button icon="adjustments-horizontal" class="px-2 shrink-0" />
-                        <flux:menu class="!p-0 !border-0 !bg-transparent !shadow-none !w-[max-content] !min-w-0">
-                            <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-2xl shadow-zinc-900/20 dark:shadow-black/50 rounded-2xl w-[90vw] sm:w-[450px] md:w-[580px] flex flex-col overflow-hidden">
-                                <div class="p-5 flex flex-col gap-4 max-h-[85vh] overflow-y-auto">
-                                    {{-- Manager's Highlights (Smart Quick Filters) --}}
-                                    <div class="bg-zinc-50 dark:bg-zinc-800/30 rounded-xl p-3 border border-zinc-200 dark:border-zinc-700">
-                                        <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-2">Sorotan Pintar</div>
-                                        <div class="flex flex-wrap gap-2">
-                                            <button wire:click="$set('quickFilter', 'all')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'all' ? 'bg-zinc-800 text-white border-zinc-800 dark:bg-zinc-200 dark:text-zinc-800 dark:border-zinc-200' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700 dark:hover:bg-zinc-700'">Semua</button>
-                                            
-                                            <button wire:click="$set('quickFilter', 'critical')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'critical' ? 'bg-rose-500 text-white border-rose-500' : 'bg-white text-rose-600 border-rose-100 hover:bg-rose-50 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/30 dark:hover:bg-rose-500/20'">🚨 Stok Kritis</button>
-                                            
-                                            <button wire:click="$set('quickFilter', 'wip')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'wip' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-600 border-amber-100 hover:bg-amber-50 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30 dark:hover:bg-amber-500/20'">🔨 Sedang Diproduksi</button>
-                                            
-                                            <button wire:click="$set('quickFilter', 'booked')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'booked' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-600 border-blue-100 hover:bg-blue-50 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/30 dark:hover:bg-blue-500/20'">🛒 Sedang Dipesan</button>
-                                        </div>
-                                    </div>
+    {{-- Header Terintegrasi (Dock ke Header Utama pada Mode Sidebar Desktop) --}}
+    <x-table.header searchModel="search" searchPlaceholder="Cari barang...">
+        <flux:dropdown position="bottom" align="end" class="shrink-0">
+            <button type="button"
+                    title="Filter Barang"
+                    aria-label="Filter Barang"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $hasActiveItemFilter ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                @if($hasActiveItemFilter)
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                @endif
+            </button>
+            <flux:menu class="!p-0 !border-0 !bg-transparent !shadow-none !w-[max-content] !min-w-0">
+                <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-2xl shadow-zinc-900/20 dark:shadow-black/50 rounded-2xl w-[90vw] sm:w-[450px] md:w-[580px] flex flex-col overflow-hidden">
+                    <div class="p-5 flex flex-col gap-4 max-h-[85vh] overflow-y-auto">
+                        {{-- Manager's Highlights (Smart Quick Filters) --}}
+                        <div class="bg-zinc-50 dark:bg-zinc-800/30 rounded-xl p-3 border border-zinc-200 dark:border-zinc-700">
+                            <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-2">Sorotan Pintar</div>
+                            <div class="flex flex-wrap gap-2">
+                                <button type="button" wire:click="$set('quickFilter', 'all')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'all' ? 'bg-zinc-800 text-white border-zinc-800 dark:bg-zinc-200 dark:text-zinc-800 dark:border-zinc-200' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700 dark:hover:bg-zinc-700'">Semua</button>
+                                
+                                <button type="button" wire:click="$set('quickFilter', 'critical')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'critical' ? 'bg-rose-500 text-white border-rose-500' : 'bg-white text-rose-600 border-rose-100 hover:bg-rose-50 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/30 dark:hover:bg-rose-500/20'">🚨 Stok Kritis</button>
+                                
+                                <button type="button" wire:click="$set('quickFilter', 'wip')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'wip' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-amber-600 border-amber-100 hover:bg-amber-50 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/30 dark:hover:bg-amber-500/20'">🔨 Sedang Diproduksi</button>
+                                
+                                <button type="button" wire:click="$set('quickFilter', 'booked')" class="px-3 py-1.5 text-xs font-semibold rounded-full transition-all border shadow-sm" :class="$wire.quickFilter === 'booked' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-600 border-blue-100 hover:bg-blue-50 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/30 dark:hover:bg-blue-500/20'">🛒 Sedang Dipesan</button>
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            {{-- Kategori & Tipe --}}
+                            <div class="space-y-3">
+                                <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-1 border-b border-zinc-100 dark:border-zinc-800 pb-1.5">Kategorisasi</div>
+                                <flux:select wire:model.live="filterType" placeholder="Semua Tipe">
+                                    <flux:select.option value="">Semua Tipe</flux:select.option>
+                                    @foreach($types as $type)
+                                        <flux:select.option value="{{ $type->id }}">{{ $type->name }}</flux:select.option>
+                                    @endforeach
+                                </flux:select>
+                                
+                                <flux:select wire:model.live="filterCategory" placeholder="Semua Kategori">
+                                    <flux:select.option value="">Semua Kategori</flux:select.option>
+                                    @foreach($categories as $category)
+                                        <flux:select.option value="{{ $category->id }}">{{ $category->name }}</flux:select.option>
+                                    @endforeach
+                                </flux:select>
+                                
+                                <flux:select wire:model.live="filterSubCategory" placeholder="Semua Sub Kategori" :disabled="!$filterCategory">
+                                    <flux:select.option value="">Semua Sub Kategori</flux:select.option>
+                                    @foreach($subCategories as $subCategory)
+                                        <flux:select.option value="{{ $subCategory->id }}">{{ $subCategory->name }}</flux:select.option>
+                                    @endforeach
+                                </flux:select>
+                            </div>
+                            
+                            <div class="flex flex-col gap-4">
+                                {{-- Lokasi & Penginput --}}
+                                <div class="space-y-3">
+                                    <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-1 border-b border-zinc-100 dark:border-zinc-800 pb-1.5">Penyimpanan & Sistem</div>
                                     
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                        {{-- Kategori & Tipe --}}
-                                        <div class="space-y-3">
-                                            <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-1 border-b border-zinc-100 dark:border-zinc-800 pb-1.5">Kategorisasi</div>
-                                            <flux:select wire:model.live="filterType" placeholder="Semua Tipe">
-                                                <flux:select.option value="">Semua Tipe</flux:select.option>
-                                                @foreach($types as $type)
-                                                    <flux:select.option value="{{ $type->id }}">{{ $type->name }}</flux:select.option>
-                                                @endforeach
-                                            </flux:select>
-                                            
-                                            <flux:select wire:model.live="filterCategory" placeholder="Semua Kategori">
-                                                <flux:select.option value="">Semua Kategori</flux:select.option>
-                                                @foreach($categories as $category)
-                                                    <flux:select.option value="{{ $category->id }}">{{ $category->name }}</flux:select.option>
-                                                @endforeach
-                                            </flux:select>
-                                            
-                                            <flux:select wire:model.live="filterSubCategory" placeholder="Semua Sub Kategori" :disabled="!$filterCategory">
-                                                <flux:select.option value="">Semua Sub Kategori</flux:select.option>
-                                                @foreach($subCategories as $subCategory)
-                                                    <flux:select.option value="{{ $subCategory->id }}">{{ $subCategory->name }}</flux:select.option>
-                                                @endforeach
-                                            </flux:select>
-                                        </div>
-                                        
-                                        <div class="flex flex-col gap-4">
-                                            {{-- Lokasi & Penginput --}}
-                                            <div class="space-y-3">
-                                                <div class="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider mb-1 border-b border-zinc-100 dark:border-zinc-800 pb-1.5">Penyimpanan & Sistem</div>
-                                                
-                                                <flux:select wire:model.live="filterWarehouse" placeholder="Semua Gudang">
-                                                    <flux:select.option value="">Semua Gudang</flux:select.option>
-                                                    @foreach($warehouses as $warehouse)
-                                                        <flux:select.option value="{{ $warehouse->id }}">{{ $warehouse->name }}</flux:select.option>
-                                                    @endforeach
-                                                </flux:select>
-                                                
-                                                <flux:select wire:model.live="filterCreator" placeholder="Semua Penginput">
-                                                    <flux:select.option value="">Semua Penginput</flux:select.option>
-                                                    @foreach($users as $user)
-                                                        <flux:select.option value="{{ $user->id }}">{{ $user->name }}</flux:select.option>
-                                                    @endforeach
-                                                </flux:select>
-                                            </div>
-                                            
-                                            {{-- Radio Groups --}}
-                                            <div class="grid grid-cols-2 gap-4 bg-zinc-50 dark:bg-zinc-800/30 p-3 rounded-lg border border-zinc-100 dark:border-zinc-800">
-                                                <div>
-                                                    <flux:radio.group wire:model.live="filterStock" label="Ketersediaan">
-                                                        <div class="flex flex-col gap-2 mt-2">
-                                                            <flux:radio value="all" label="Semua" />
-                                                            <flux:radio value="available" label="Tersedia" />
-                                                            <flux:radio value="empty" label="Habis" />
-                                                        </div>
-                                                    </flux:radio.group>
-                                                </div>
-                                                <div>
-                                                    <flux:radio.group wire:model.live="filterStatus" label="Status Barang">
-                                                        <div class="flex flex-col gap-2 mt-2">
-                                                            <flux:radio value="active" label="Aktif" />
-                                                            <flux:radio value="inactive" label="Non-Aktif" />
-                                                            <flux:radio value="all" label="Semua" />
-                                                        </div>
-                                                    </flux:radio.group>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <flux:select wire:model.live="filterWarehouse" placeholder="Semua Gudang">
+                                        <flux:select.option value="">Semua Gudang</flux:select.option>
+                                        @foreach($warehouses as $warehouse)
+                                            <flux:select.option value="{{ $warehouse->id }}">{{ $warehouse->name }}</flux:select.option>
+                                        @endforeach
+                                    </flux:select>
+                                    
+                                    <flux:select wire:model.live="filterCreator" placeholder="Semua Penginput">
+                                        <flux:select.option value="">Semua Penginput</flux:select.option>
+                                        @foreach($users as $user)
+                                            <flux:select.option value="{{ $user->id }}">{{ $user->name }}</flux:select.option>
+                                        @endforeach
+                                    </flux:select>
                                 </div>
                                 
-                                {{-- Footer Switch --}}
-                                <div class="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/30 p-4">
+                                {{-- Radio Groups --}}
+                                <div class="grid grid-cols-2 gap-4 bg-zinc-50 dark:bg-zinc-800/30 p-3 rounded-lg border border-zinc-100 dark:border-zinc-800">
                                     <div>
-                                        <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Pernah Dipesan/Dibeli</div>
+                                        <flux:radio.group wire:model.live="filterStock" label="Ketersediaan">
+                                            <div class="flex flex-col gap-2 mt-2">
+                                                <flux:radio value="all" label="Semua" />
+                                                <flux:radio value="available" label="Tersedia" />
+                                                <flux:radio value="empty" label="Habis" />
+                                            </div>
+                                        </flux:radio.group>
                                     </div>
-                                    <flux:switch wire:model.live="filterOrdered" />
+                                    <div>
+                                        <flux:radio.group wire:model.live="filterStatus" label="Status Barang">
+                                            <div class="flex flex-col gap-2 mt-2">
+                                                <flux:radio value="active" label="Aktif" />
+                                                <flux:radio value="inactive" label="Non-Aktif" />
+                                                <flux:radio value="all" label="Semua" />
+                                            </div>
+                                        </flux:radio.group>
+                                    </div>
                                 </div>
                             </div>
-                        </flux:menu>
-                    </flux:dropdown>
-                    
-                    {{-- Switcher --}}
-                    <div x-show="!$store.catalog.selectionMode" x-cloak class="shrink-0">
-                        <x-grid-or-table wire:model="viewMode" :mode="$viewMode" />
+                        </div>
                     </div>
                     
-                    {{-- Tombol Bikin Katalog --}}
-                    <button x-show="!$store.catalog.selectionMode" x-cloak @click="$store.catalog.toggleSelectionMode()" class="bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-200 shrink-0 flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold transition-colors" title="Buat Katalog Sales">
-                        <flux:icon.share class="w-4 h-4" />
-                        <span class="hidden sm:inline">Katalog</span>
-                    </button>
-                    
-                    @can('inventory.item.create')
-                        <div x-data="{ isModalLoading: false }" 
-                             @do-open-item-modal.window="isModalLoading = false" 
-                             @item-modal-loaded.window="isModalLoading = false"
-                             x-show="!$store.catalog.selectionMode" 
-                             x-cloak 
-                             class="shrink-0">
-                            <button x-on:click="isModalLoading = true; $wire.dispatch('open-item-modal')" 
-                                    x-bind:disabled="isModalLoading" 
-                                    class="bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white px-3 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2">
-                                <template x-if="!isModalLoading">
-                                    <flux:icon.plus class="w-4 h-4" />
-                                </template>
-                                <template x-if="isModalLoading">
-                                    <flux:icon.arrow-path class="w-4 h-4 animate-spin" />
-                                </template>
-                                <span class="hidden sm:inline">Barang</span>
-                            </button>
+                    {{-- Footer Switch --}}
+                    <div class="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/30 p-4">
+                        <div>
+                            <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Pernah Dipesan/Dibeli</div>
                         </div>
-                    @endcan
+                        <flux:switch wire:model.live="filterOrdered" />
+                    </div>
                 </div>
-            </div>
+            </flux:menu>
+        </flux:dropdown>
+        
+        {{-- Switcher --}}
+        <div x-show="!$store.catalog.selectionMode" x-cloak class="shrink-0">
+            <x-grid-or-table wire:model="viewMode" :mode="$viewMode" />
         </div>
-    </x-sticky-header>
+        
+        {{-- Tombol Bikin Katalog --}}
+        <button type="button" x-show="!$store.catalog.selectionMode" x-cloak @click="$store.catalog.toggleSelectionMode()" class="bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 shrink-0 flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold transition-colors" title="Buat Katalog Sales">
+            <flux:icon.share class="w-3.5 h-3.5" />
+            <span class="hidden sm:inline">Katalog</span>
+        </button>
+        
+        @can('inventory.item.create')
+            <div x-data="{ isModalLoading: false }" 
+                 @do-open-item-modal.window="isModalLoading = false" 
+                 @item-modal-loaded.window="isModalLoading = false"
+                 x-show="!$store.catalog.selectionMode" 
+                 x-cloak 
+                 class="shrink-0">
+                <button type="button" x-on:click="isModalLoading = true; $wire.dispatch('open-item-modal')" 
+                        x-bind:disabled="isModalLoading" 
+                        class="bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white h-8 px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5">
+                    <template x-if="!isModalLoading">
+                        <flux:icon.plus class="w-3.5 h-3.5" />
+                    </template>
+                    <template x-if="isModalLoading">
+                        <flux:icon.arrow-path class="w-3.5 h-3.5 animate-spin" />
+                    </template>
+                    <span class="hidden sm:inline">Barang</span>
+                </button>
+            </div>
+        @endcan
+    </x-table.header>
 
     @php
         $galleryItems = [];

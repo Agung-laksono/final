@@ -170,16 +170,28 @@ $toggleStatus = function ($id) {
 ?>
 
 <div class="space-y-6">
-    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div class="flex items-center gap-4">
-            @can('finance.accounts.create')
-            <flux:button variant="primary" icon="plus" wire:click="openCreateModal">
-                Tambah Akun
-            </flux:button>
-            @endcan
-            <flux:checkbox wire:model.live="showEmptyDeposits" label="Tampilkan Deposit Kosong" />
-        </div>
-    </div>
+    <x-table.header>
+        <flux:dropdown position="bottom" align="end" class="shrink-0">
+            <button type="button"
+                    title="Filter Akun"
+                    aria-label="Filter Akun"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $showEmptyDeposits ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                @if($showEmptyDeposits)
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                @endif
+            </button>
+            <flux:menu class="w-56 p-3">
+                <flux:checkbox wire:model.live="showEmptyDeposits" label="Tampilkan Deposit Kosong" />
+            </flux:menu>
+        </flux:dropdown>
+
+        @can('finance.accounts.create')
+        <flux:button variant="primary" size="sm" icon="plus" wire:click="openCreateModal" class="shrink-0">
+            Tambah Akun
+        </flux:button>
+        @endcan
+    </x-table.header>
 
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         @forelse($this->accounts as $account)

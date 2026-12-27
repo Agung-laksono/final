@@ -39,27 +39,16 @@ with(fn () => [
 ?>
 
 <div>
-    <x-sticky-header class="flex flex-col sm:flex-row justify-end md:justify-between items-start sm:items-center mb-6 gap-4">
-        <div class="hidden md:block w-max">
-            <flux:heading size="lg">{{ __('Transfer Antar Gudang') }}</flux:heading>
-            <flux:subheading>{{ __('Kelola perpindahan stok antar gudang.') }}</flux:subheading>
-        </div>
-        
-        <div class="flex items-center gap-3 w-full sm:w-auto">
-            {{-- Search Bar --}}
-            <div class="flex-1 sm:flex-none sm:w-72 relative">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari No. Referensi..." />
-            </div>
-
-            @can('inventory.transfer.create')
-            <flux:modal.trigger name="create-transfer-modal">
-                <flux:button variant="primary" icon="plus" class="px-3 sm:px-4">
-                    <span class="hidden sm:inline">{{ __('Transfer Baru') }}</span>
-                </flux:button>
-            </flux:modal.trigger>
-            @endcan
-        </div>
-    </x-sticky-header>
+    {{-- Header Terintegrasi (Dock ke Header Utama pada Mode Sidebar Desktop) --}}
+    <x-table.header searchModel="search" searchPlaceholder="Cari No. Referensi...">
+        @can('inventory.transfer.create')
+        <flux:modal.trigger name="create-transfer-modal">
+            <flux:button variant="primary" size="sm" icon="plus" class="shrink-0 px-2.5 sm:px-3">
+                <span class="hidden sm:inline">{{ __('Transfer Baru') }}</span>
+            </flux:button>
+        </flux:modal.trigger>
+        @endcan
+    </x-table.header>
 
     <x-table.wrapper class="mb-6">
         <flux:table class="table-mobile-cards">

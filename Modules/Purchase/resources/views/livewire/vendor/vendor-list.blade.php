@@ -73,36 +73,56 @@ $delete = function ($id) {
 };
 ?>
 
-<div>
-    <x-sticky-header class="flex flex-col sm:flex-row justify-end md:justify-between items-start sm:items-center mb-6 gap-4">
-        <div class="hidden md:block w-max">
-            <flux:heading size="lg">{{ __('Master Data Vendor') }}</flux:heading>
-            <flux:subheading>{{ __('Kelola daftar supplier, pengrajin, dan ekspedisi.') }}</flux:subheading>
-        </div>
-        
-        <div class="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-            {{-- Search Bar --}}
-            <div class="flex-1 sm:flex-none sm:w-64 relative">
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Cari nama, kota..." />
-            </div>
-            
-            {{-- Type Filter --}}
-            <div class="w-full sm:w-40">
-                <flux:select wire:model.live="type" placeholder="Semua Tipe">
-                    <flux:select.option value="">Semua Tipe</flux:select.option>
-                    <flux:select.option value="Supplier">Supplier</flux:select.option>
-                    <flux:select.option value="Pengrajin">Pengrajin</flux:select.option>
-                    <flux:select.option value="Ekspedisi">Ekspedisi</flux:select.option>
-                </flux:select>
-            </div>
+@php
+    $vendorTypes = [
+        '' => 'Semua Tipe',
+        'Supplier' => 'Supplier',
+        'Pengrajin' => 'Pengrajin',
+        'Ekspedisi' => 'Ekspedisi',
+    ];
+    $isVendorFilterActive = !empty($type);
+    $activeVendorTypeLabel = $vendorTypes[$type ?? ''] ?? 'Semua Tipe';
+@endphp
 
-            @can('purchase.vendor.create')
-                <flux:button variant="primary" icon="plus" wire:click="$dispatch('open-vendor-modal')" class="px-3 sm:px-4 shrink-0 w-full sm:w-auto">
-                    <span class="hidden sm:inline">Tambah Vendor</span>
-                </flux:button>
-            @endcan
-        </div>
-    </x-sticky-header>
+<div>
+    <x-table.header searchModel="search" searchPlaceholder="Cari nama, kota...">
+        {{-- Filter Tipe Vendor (Icon Dropdown di Header) --}}
+        <flux:dropdown position="bottom" align="end" class="shrink-0">
+            <button type="button"
+                    title="Filter Tipe: {{ $activeVendorTypeLabel }}"
+                    aria-label="Filter Tipe: {{ $activeVendorTypeLabel }}"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $isVendorFilterActive ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                @if($isVendorFilterActive)
+                    <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                @endif
+            </button>
+
+            <flux:menu class="w-44">
+                <div class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                    Tipe Vendor
+                </div>
+                @foreach($vendorTypes as $tKey => $tLabel)
+                    <flux:menu.item wire:click="$set('type', '{{ $tKey }}')"
+                                    class="{{ ($type ?? '') === $tKey ? 'bg-sky-50! dark:bg-sky-950/40! text-sky-700! dark:text-sky-300! font-semibold' : '' }}">
+                        <div class="flex items-center justify-between w-full gap-2">
+                            <span>{{ $tLabel }}</span>
+                            @if(($type ?? '') === $tKey)
+                                <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            @endif
+                        </div>
+                    </flux:menu.item>
+                @endforeach
+            </flux:menu>
+        </flux:dropdown>
+
+        @can('purchase.vendor.create')
+            <flux:button variant="primary" size="sm" icon="plus" wire:click="$dispatch('open-vendor-modal')" class="px-2.5 sm:px-3 shrink-0">
+                <span class="hidden sm:inline">Tambah Vendor</span>
+                <span class="sm:hidden text-xs">Vendor</span>
+            </flux:button>
+        @endcan
+    </x-table.header>
 
     {{-- Analytics Dashboard --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

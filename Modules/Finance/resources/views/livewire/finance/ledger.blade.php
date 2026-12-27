@@ -81,40 +81,51 @@ mount(function () {
 
 ?>
 
-<div class="space-y-6">
-    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-            <flux:heading size="xl">Buku Besar / Riwayat Mutasi</flux:heading>
-            <flux:subheading>Pantau arus kas masuk dan keluar secara mendetail.</flux:subheading>
-        </div>
-    </div>
+@php
+    $isPeriodCustom = $filterMonth != date('m') || $filterYear != date('Y');
+@endphp
 
-    <!-- Filter Bar -->
-    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-sm flex flex-col md:flex-row gap-4 items-end">
-        <div class="w-full md:w-1/3">
-            <flux:select wire:model.live="selectedAccountId" label="Pilih Akun Kas/Bank">
-                @foreach($this->accounts as $acc)
-                    <flux:select.option value="{{ $acc->id }}">{{ $acc->name }}</flux:select.option>
-                @endforeach
-            </flux:select>
+<div class="space-y-6">
+    <x-table.header>
+        <div class="flex items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
+            <div class="flex-1 lg:flex-none lg:w-52">
+                <flux:select size="sm" wire:model.live="selectedAccountId" placeholder="Pilih Akun Kas/Bank">
+                    @foreach($this->accounts as $acc)
+                        <flux:select.option value="{{ $acc->id }}">{{ $acc->name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            </div>
+
+            <flux:dropdown position="bottom" align="end" class="shrink-0">
+                <button type="button"
+                        title="Filter Periode ({{ date('M', mktime(0, 0, 0, (int) $filterMonth, 1)) }} {{ $filterYear }})"
+                        aria-label="Filter Periode"
+                        class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $isPeriodCustom ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                    <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                    @if($isPeriodCustom)
+                        <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                    @endif
+                </button>
+                <flux:menu class="!p-0 !border-0 !bg-transparent !shadow-none !w-[max-content] !min-w-0">
+                    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-2xl rounded-2xl w-64 p-4 space-y-3">
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500 border-b border-zinc-100 dark:border-zinc-800 pb-1.5">
+                            Filter Periode
+                        </div>
+                        <flux:select wire:model.live="filterMonth" label="Bulan">
+                            @foreach(range(1, 12) as $m)
+                                <flux:select.option value="{{ str_pad($m, 2, '0', STR_PAD_LEFT) }}">{{ date('F', mktime(0, 0, 0, $m, 1)) }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:select wire:model.live="filterYear" label="Tahun">
+                            @foreach(range(date('Y') - 2, date('Y') + 1) as $y)
+                                <flux:select.option value="{{ $y }}">{{ $y }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    </div>
+                </flux:menu>
+            </flux:dropdown>
         </div>
-        
-        <div class="w-full md:w-1/4">
-            <flux:select wire:model.live="filterMonth" label="Bulan">
-                @foreach(range(1, 12) as $m)
-                    <flux:select.option value="{{ str_pad($m, 2, '0', STR_PAD_LEFT) }}">{{ date('F', mktime(0, 0, 0, $m, 1)) }}</flux:select.option>
-                @endforeach
-            </flux:select>
-        </div>
-        
-        <div class="w-full md:w-1/4">
-            <flux:select wire:model.live="filterYear" label="Tahun">
-                @foreach(range(date('Y') - 2, date('Y') + 1) as $y)
-                    <flux:select.option value="{{ $y }}">{{ $y }}</flux:select.option>
-                @endforeach
-            </flux:select>
-        </div>
-    </div>
+    </x-table.header>
 
     @if($this->accountSummary)
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4">

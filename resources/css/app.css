@@ -164,6 +164,25 @@ select:focus[data-flux-control] {
     scrollbar-width: none;
 }
 
+/* Normalize toolbar controls docked into the desktop Sidebar header without affecting dropdown menus */
+@media (min-width: 1024px) {
+    [data-layout-mode="sidebar"] [data-docked-toolbar] [data-docked-actions] .flex.border:not([data-flux-menu]):not([data-flux-menu] *) {
+        height: 2rem;
+        align-items: center;
+    }
+    [data-layout-mode="sidebar"] [data-docked-toolbar] [data-docked-actions] [data-flux-button]:not([data-flux-menu] *),
+    [data-layout-mode="sidebar"] [data-docked-toolbar] [data-docked-actions] select:not([data-flux-menu] *),
+    [data-layout-mode="sidebar"] [data-docked-toolbar] [data-docked-actions] [data-flux-control]:not([data-flux-menu] *) {
+        height: 2rem !important;
+        font-size: 0.75rem !important;
+    }
+    [data-layout-mode="sidebar"] [data-docked-toolbar] [data-docked-actions] select:not([data-flux-menu] *) {
+        padding-top: 0.25rem !important;
+        padding-bottom: 0.25rem !important;
+        line-height: 1.25rem !important;
+    }
+}
+
 /* Global Custom Scrollbars with Dark Mode Support */
 .custom-scrollbar::-webkit-scrollbar,
 .chat-scroll::-webkit-scrollbar {

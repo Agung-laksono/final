@@ -384,15 +384,11 @@ $save = function () {
 ?>
 
 <div @barcode-scanned.window="$wire.set('scanned_barcode', $event.detail.code)">
-    {{-- Smart Sticky Header --}}
-    <x-sticky-header class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
-        <div class="hidden sm:block" >
-            <flux:heading size="lg">Stock Opname</flux:heading>
-            <flux:subheading>Sesuaikan stok fisik gudang dengan pencatatan sistem.</flux:subheading>
-        </div>
-        <div class="flex flex-row items-center gap-2 w-full sm:w-auto mt-3 sm:mt-0">
-            <div class="flex-1">
-                <flux:select wire:model.live="warehouse_id" placeholder="Pilih Gudang..." class="w-full sm:w-64">
+    {{-- Header Terintegrasi (Dock ke Header Utama pada Mode Sidebar Desktop) --}}
+    <x-table.header>
+        <div class="flex flex-row items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
+            <div class="flex-1 lg:flex-none lg:w-48 xl:w-56">
+                <flux:select size="sm" wire:model.live="warehouse_id" placeholder="Pilih Gudang..." class="w-full">
                     <flux:select.option value="">-- Pilih Gudang --</flux:select.option>
                     @foreach ($warehouses as $w)
                         <flux:select.option value="{{ $w->id }}">{{ $w->name }}</flux:select.option>
@@ -400,18 +396,18 @@ $save = function () {
                 </flux:select>
             </div>
             
-            <div class="flex gap-2 shrink-0">
-                <flux:button wire:click="loadHistory" variant="outline" icon="clock" class="px-3" tooltip="Riwayat">
+            <div class="flex items-center gap-1.5 shrink-0">
+                <flux:button wire:click="loadHistory" variant="outline" size="sm" icon="clock" class="px-2.5" tooltip="Riwayat">
                     <span class="hidden sm:inline">Riwayat</span>
                 </flux:button>
                 @can('inventory.opname.create')
-                <flux:button wire:click="save" wire:target="save" wire:loading.attr="disabled" variant="primary" icon="document-check" class="px-3" tooltip="Simpan">
+                <flux:button wire:click="save" wire:target="save" wire:loading.attr="disabled" variant="primary" size="sm" icon="document-check" class="px-2.5" tooltip="Simpan">
                     <span class="hidden sm:inline">Simpan</span>
                 </flux:button>
                 @endcan
             </div>
         </div>
-    </x-sticky-header>
+    </x-table.header>
 
     @if ($warehouse_id)
             <div class="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden mb-6">

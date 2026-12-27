@@ -372,7 +372,7 @@
             </div>
         </div>
 
-        <div class="flex items-center shrink-0 transition-all duration-500 ease-out origin-right max-sm:[&_.flex.border]:h-8 max-sm:[&_.flex.border]:items-center max-sm:[&_button]:h-8 max-sm:[&_button]:!py-0 max-sm:[&_button]:!px-2 max-sm:[&_button]:!text-[9px] max-sm:[&_button_svg]:!w-3.5 max-sm:[&_button_svg]:!h-3.5 max-sm:[&_a]:!h-8 max-sm:[&_a]:!py-0 max-sm:[&_a]:!px-2 max-sm:[&_a]:!text-[9px] max-sm:[&_a_svg]:!w-3.5 max-sm:[&_a_svg]:!h-3.5 in-data-[layout-mode=sidebar]:lg:[&_.flex.border]:h-8 in-data-[layout-mode=sidebar]:lg:[&_.flex.border]:items-center in-data-[layout-mode=sidebar]:lg:[&_[data-flux-button]]:!h-8 in-data-[layout-mode=sidebar]:lg:[&_[data-flux-button]]:!text-xs gap-1 sm:gap-2 in-data-[layout-mode=sidebar]:lg:gap-1.5"
+        <div data-docked-actions class="flex items-center shrink-0 transition-all duration-500 ease-out origin-right max-sm:[&_.flex.border]:h-8 max-sm:[&_.flex.border]:items-center max-sm:[&_button]:h-8 max-sm:[&_button]:!py-0 max-sm:[&_button]:!px-2 max-sm:[&_button]:!text-[9px] max-sm:[&_button_svg]:!w-3.5 max-sm:[&_button_svg]:!h-3.5 max-sm:[&_a]:!h-8 max-sm:[&_a]:!py-0 max-sm:[&_a]:!px-2 max-sm:[&_a]:!text-[9px] max-sm:[&_a_svg]:!w-3.5 max-sm:[&_a_svg]:!h-3.5 gap-1 sm:gap-2 in-data-[layout-mode=sidebar]:lg:gap-1.5"
              :class="searchFocused ? 'max-w-0 opacity-0 scale-95 !gap-0 !mx-0 overflow-hidden' : 'max-w-[800px] opacity-100 scale-100 overflow-visible'">
 
 

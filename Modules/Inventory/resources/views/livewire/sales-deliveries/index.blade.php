@@ -239,20 +239,49 @@ on([
 <x-kanban.board class="bg-pattern-inventory" componentId="sales_delivery" :viewMode="$viewMode" title="Pengiriman Penjualan" subtitle="Pantau pemenuhan, pengemasan, dan pengiriman (Kanban).">
     <x-slot:actions>
         <div class="flex items-center gap-1.5 sm:gap-2">
-            <div class="flex border border-zinc-200 dark:border-zinc-700 rounded-lg overflow-hidden shrink-0">
+            <div class="hidden 2xl:flex in-data-[layout-mode=sidebar]:hidden! border border-zinc-200 dark:border-zinc-700 rounded-lg overflow-hidden shrink-0">
                 <button type="button" wire:click="setGroupBy('so')" wire:loading.attr="disabled" class="p-1 sm:p-1.5 px-2 sm:px-2.5 text-xs sm:text-[11px] font-bold transition-colors flex items-center gap-1 {{ $groupBy === 'so' ? 'bg-indigo-600 dark:bg-indigo-500 text-white' : 'text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 bg-white dark:bg-zinc-900' }}" title="Kelompokkan berdasarkan SO">
                     <flux:icon.arrow-path wire:loading wire:target="setGroupBy('so')" class="w-3 h-3 animate-spin shrink-0" />
-                    <span wire:loading.remove wire:target="setGroupBy('so')" class="sm:hidden">SO</span>
-                    <span wire:loading.remove wire:target="setGroupBy('so')" class="hidden sm:inline">SPK (SO)</span>
-                    <span wire:loading wire:target="setGroupBy('so')" class="hidden sm:inline text-[9px] font-normal opacity-85"></span>
+                    <span wire:loading.remove wire:target="setGroupBy('so')">SPK (SO)</span>
                 </button>
                 <button type="button" wire:click="setGroupBy('item')" wire:loading.attr="disabled" class="p-1 sm:p-1.5 px-2 sm:px-2.5 text-xs sm:text-[11px] font-bold transition-colors flex items-center gap-1 {{ $groupBy === 'item' ? 'bg-indigo-600 dark:bg-indigo-500 text-white' : 'text-zinc-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 bg-white dark:bg-zinc-900' }}" title="Kelompokkan berdasarkan Produk">
                     <flux:icon.arrow-path wire:loading wire:target="setGroupBy('item')" class="w-3 h-3 animate-spin shrink-0" />
-                    <span wire:loading.remove wire:target="setGroupBy('item')" class="sm:hidden">Produk</span>
-                    <span wire:loading.remove wire:target="setGroupBy('item')" class="hidden sm:inline">Item Produk</span>
-                    <span wire:loading wire:target="setGroupBy('item')" class="hidden sm:inline text-[9px] font-normal opacity-85"></span>
+                    <span wire:loading.remove wire:target="setGroupBy('item')">Item Produk</span>
                 </button>
             </div>
+
+            <flux:dropdown position="bottom" align="end" class="2xl:hidden in-data-[layout-mode=sidebar]:inline-flex! shrink-0">
+                <button type="button"
+                        title="Kelompokkan: {{ $groupBy === 'item' ? 'Item Produk' : 'SPK (SO)' }}"
+                        aria-label="Kelompokkan Tampilan"
+                        class="relative inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors {{ $groupBy === 'item' ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400' : 'border-zinc-200/80 dark:border-zinc-700/80 bg-zinc-50/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700/80 hover:text-zinc-900 dark:hover:text-white' }}">
+                    <flux:icon.funnel class="w-4 h-4 shrink-0" />
+                    @if($groupBy === 'item')
+                        <span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-500 border-2 border-white dark:border-zinc-900"></span>
+                    @endif
+                </button>
+                <flux:menu class="w-48">
+                    <div class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                        Kelompokkan Berdasarkan
+                    </div>
+                    <flux:menu.item wire:click="setGroupBy('so')" class="{{ $groupBy === 'so' ? 'bg-sky-50! dark:bg-sky-950/40! text-sky-700! dark:text-sky-300! font-semibold' : '' }}">
+                        <div class="flex items-center justify-between w-full gap-2">
+                            <span>SPK (SO)</span>
+                            @if($groupBy === 'so')
+                                <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            @endif
+                        </div>
+                    </flux:menu.item>
+                    <flux:menu.item wire:click="setGroupBy('item')" class="{{ $groupBy === 'item' ? 'bg-sky-50! dark:bg-sky-950/40! text-sky-700! dark:text-sky-300! font-semibold' : '' }}">
+                        <div class="flex items-center justify-between w-full gap-2">
+                            <span>Item Produk</span>
+                            @if($groupBy === 'item')
+                                <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                            @endif
+                        </div>
+                    </flux:menu.item>
+                </flux:menu>
+            </flux:dropdown>
         </div>
     </x-slot:actions>
 

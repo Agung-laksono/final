@@ -83,14 +83,12 @@ $toggleStatus = function ($id) {
 
 ?>
 
-<div>
-    <div class="flex justify-between items-center">
-        
-        
-        <flux:button variant="primary" icon="plus" wire:click="openCreateModal">
+<div class="space-y-6">
+    <x-table.header>
+        <flux:button variant="primary" size="sm" icon="plus" wire:click="openCreateModal" class="shrink-0">
             Tambah Kategori
         </flux:button>
-    </div>
+    </x-table.header>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <!-- Pengeluaran -->

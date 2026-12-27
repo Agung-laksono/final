@@ -1,23 +1,14 @@
-<div class="p-6 h-full flex flex-col bg-gray-50/50 dark:bg-transparent">
-    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-0 mb-8">
-        <div>
-            <h1 class="text-2xl font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <flux:icon.briefcase class="w-6 h-6 text-indigo-500" />
-                Workspaces
-            </h1>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Kelola project board dan tugas Anda</p>
-        </div>
-        <div class="flex items-center gap-2 w-full sm:w-auto">
-            <flux:button variant="subtle" icon="book-open" wire:click="$set('showGuideModal', true)" class="flex-1 sm:flex-none">
-                Panduan
-            </flux:button>
-            @if(auth()->user()->hasRole(['Manager', 'Super Admin']))
-            <flux:button variant="primary" icon="plus" wire:click="$set('showCreateModal', true)" class="flex-1 sm:flex-none">
-                Workspace Baru
-            </flux:button>
-            @endif
-        </div>
-    </div>
+<div class="p-4 sm:p-6 h-full flex flex-col bg-gray-50/50 dark:bg-transparent">
+    <x-table.header>
+        <flux:button variant="subtle" size="sm" icon="book-open" wire:click="$set('showGuideModal', true)" class="shrink-0">
+            Panduan
+        </flux:button>
+        @if(auth()->user()->hasRole(['Manager', 'Super Admin']))
+        <flux:button variant="primary" size="sm" icon="plus" wire:click="$set('showCreateModal', true)" class="shrink-0">
+            Workspace Baru
+        </flux:button>
+        @endif
+    </x-table.header>
 
     <!-- Workspace Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
