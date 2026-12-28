@@ -44,6 +44,14 @@ new class extends Component {
     public $autoBackupRetention = 30;
     public $autoCleanDrive = false;
 
+    // Telegram Backup
+    public $telegramBackupEnabled = false;
+    public $telegramBotToken = '';
+    public $telegramChatId = '';
+    public $telegramBackupMode = 'all';
+    public $detectedTelegramChats = [];
+    public $testTelegramResult = null;
+
     // Google Drive
     public $googleDriveEnabled = false;
     public $googleDriveAuthMode = 'oauth';
@@ -88,12 +96,18 @@ new class extends Component {
         $this->loadDataCounts();
         
         $drive = app(\App\Services\GoogleDriveService::class);
+        $telegram = app(\App\Services\TelegramBackupService::class);
 
         $this->autoBackupEnabled = \App\Models\Setting::get('backup_auto_enabled') === 'true';
         $this->autoBackupSchedule = \App\Models\Setting::get('backup_auto_schedule', 'daily') ?? 'daily';
         $this->autoBackupTime = \App\Models\Setting::get('backup_auto_time', '23:59') ?? '23:59';
         $this->autoBackupRetention = \App\Models\Setting::get('backup_auto_retention', 30) ?? 30;
         $this->autoCleanDrive = \App\Models\Setting::get('backup_auto_clean_drive', 'false') === 'true';
+
+        $this->telegramBackupEnabled = $telegram->isEnabled();
+        $this->telegramBotToken = $telegram->getBotToken();
+        $this->telegramChatId = $telegram->getChatIdRaw();
+        $this->telegramBackupMode = $telegram->getBackupMode();
 
         $this->googleDriveEnabled = $drive->isEnabled();
         $this->googleDriveAuthMode = $drive->getAuthMode();
@@ -126,6 +140,10 @@ new class extends Component {
             'time' => $this->autoBackupTime,
             'retention' => $this->autoBackupRetention,
             'auto_clean_drive' => $this->autoCleanDrive,
+            'tg_enabled' => $this->telegramBackupEnabled,
+            'tg_token' => $this->telegramBotToken,
+            'tg_chat_id' => $this->telegramChatId,
+            'tg_mode' => $this->telegramBackupMode,
             'gdrive_enabled' => $this->googleDriveEnabled,
             'gdrive_auth_mode' => $this->googleDriveAuthMode,
             'gdrive_folder' => $this->googleDriveFolderId,
@@ -163,6 +181,10 @@ new class extends Component {
                $this->autoBackupTime !== $this->originalBackupSettings['time'] ||
                $this->autoBackupRetention != $this->originalBackupSettings['retention'] ||
                $this->autoCleanDrive !== ($this->originalBackupSettings['auto_clean_drive'] ?? false) ||
+               $this->telegramBackupEnabled !== ($this->originalBackupSettings['tg_enabled'] ?? false) ||
+               $this->telegramBotToken !== ($this->originalBackupSettings['tg_token'] ?? '') ||
+               $this->telegramChatId !== ($this->originalBackupSettings['tg_chat_id'] ?? '') ||
+               $this->telegramBackupMode !== ($this->originalBackupSettings['tg_mode'] ?? 'all') ||
                $this->googleDriveEnabled !== $this->originalBackupSettings['gdrive_enabled'] ||
                $this->googleDriveAuthMode !== ($this->originalBackupSettings['gdrive_auth_mode'] ?? 'oauth') ||
                $this->googleDriveFolderId !== $this->originalBackupSettings['gdrive_folder'] ||
@@ -186,6 +208,11 @@ new class extends Component {
         \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_retention'], ['value' => $this->autoBackupRetention]);
         \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_clean_drive'], ['value' => $this->autoCleanDrive ? 'true' : 'false']);
 
+        \App\Models\Setting::updateOrCreate(['key' => 'telegram_backup_enabled'], ['value' => $this->telegramBackupEnabled ? 'true' : 'false']);
+        \App\Models\Setting::updateOrCreate(['key' => 'telegram_bot_token'], ['value' => trim((string) $this->telegramBotToken)]);
+        \App\Models\Setting::updateOrCreate(['key' => 'telegram_chat_id'], ['value' => trim((string) $this->telegramChatId)]);
+        \App\Models\Setting::updateOrCreate(['key' => 'telegram_backup_mode'], ['value' => $this->telegramBackupMode]);
+
         \App\Models\Setting::updateOrCreate(['key' => 'google_drive_enabled'], ['value' => $this->googleDriveEnabled ? 'true' : 'false']);
         \App\Models\Setting::updateOrCreate(['key' => 'backup_google_drive_enabled'], ['value' => $this->googleDriveEnabled ? 'true' : 'false']);
         \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $this->googleDriveAuthMode]);
@@ -206,6 +233,10 @@ new class extends Component {
             'time' => $this->autoBackupTime,
             'retention' => $this->autoBackupRetention,
             'auto_clean_drive' => $this->autoCleanDrive,
+            'tg_enabled' => $this->telegramBackupEnabled,
+            'tg_token' => $this->telegramBotToken,
+            'tg_chat_id' => $this->telegramChatId,
+            'tg_mode' => $this->telegramBackupMode,
             'gdrive_enabled' => $this->googleDriveEnabled,
             'gdrive_auth_mode' => $this->googleDriveAuthMode,
             'gdrive_folder' => $this->googleDriveFolderId,
@@ -650,18 +681,87 @@ new class extends Component {
         }
     }
 
+    public function detectTelegramChats(): void
+    {
+        $this->testTelegramResult = null;
+        $this->detectedTelegramChats = [];
+
+        try {
+            $token = trim((string) $this->telegramBotToken);
+            if ($token !== '') {
+                \App\Models\Setting::updateOrCreate(['key' => 'telegram_bot_token'], ['value' => $token]);
+            }
+
+            $chats = app(\App\Services\TelegramBackupService::class)->detectRecentChats($token);
+            $this->detectedTelegramChats = $chats;
+
+            if (empty($chats)) {
+                $this->testTelegramResult = [
+                    'status' => 'error',
+                    'message' => 'Belum ada pesan masuk ke bot. Kirim "/start" ke bot Anda di Telegram (atau masukkan bot ke grup lalu ketik sesuatu), kemudian klik Deteksi lagi.',
+                ];
+            } else {
+                \Flux::toast('Ditemukan ' . count($chats) . ' chat Telegram. Klik untuk memilih.', variant: 'success');
+            }
+        } catch (\Throwable $e) {
+            $this->testTelegramResult = ['status' => 'error', 'message' => $e->getMessage()];
+        }
+    }
+
+    public function selectDetectedTelegramChat(string $chatId): void
+    {
+        $existing = collect(explode(',', (string) $this->telegramChatId))
+            ->map(fn ($id) => trim($id))
+            ->filter()
+            ->values();
+
+        if (! $existing->contains($chatId)) {
+            $existing->push($chatId);
+        }
+
+        $this->telegramChatId = $existing->implode(', ');
+        \App\Models\Setting::updateOrCreate(['key' => 'telegram_chat_id'], ['value' => $this->telegramChatId]);
+        $this->originalBackupSettings['tg_chat_id'] = $this->telegramChatId;
+        \Flux::toast("Chat ID {$chatId} dipilih!", variant: 'success');
+    }
+
+    public function testTelegramBackup(): void
+    {
+        $this->testTelegramResult = null;
+
+        try {
+            $token = trim((string) $this->telegramBotToken);
+            $chatId = trim((string) $this->telegramChatId);
+
+            \App\Models\Setting::updateOrCreate(['key' => 'telegram_backup_enabled'], ['value' => $this->telegramBackupEnabled ? 'true' : 'false']);
+            \App\Models\Setting::updateOrCreate(['key' => 'telegram_bot_token'], ['value' => $token]);
+            \App\Models\Setting::updateOrCreate(['key' => 'telegram_chat_id'], ['value' => $chatId]);
+            \App\Models\Setting::updateOrCreate(['key' => 'telegram_backup_mode'], ['value' => $this->telegramBackupMode]);
+
+            $this->testTelegramResult = app(\App\Services\TelegramBackupService::class)->testConnection($token, $chatId);
+        } catch (\Throwable $e) {
+            $this->testTelegramResult = ['status' => 'error', 'message' => 'Test Telegram gagal: ' . $e->getMessage()];
+        }
+    }
+
     public function loadBackups() {
         $this->backups = app(\App\Services\BackupService::class)->listLocalBackups();
     }
 
     public function createBackup() {
         try {
-            $result = app(\App\Services\BackupService::class)->createBackup(uploadToDrive: true);
+            $result = app(\App\Services\BackupService::class)->createBackup(uploadToDrive: true, sendToTelegram: true);
 
             if (! empty($result['warning'])) {
                 \Flux::toast($result['warning'], variant: 'warning');
             } else {
                 \Flux::toast('Backup total (Database & Gambar) berhasil dibuat.', variant: 'success');
+            }
+
+            if ($result['telegram_sent']) {
+                \Flux::toast("Backup berhasil dikirim ke Telegram ({$result['telegram_files']} file)!", variant: 'success');
+            } elseif (! empty($result['telegram_error'])) {
+                \Flux::toast('Backup lokal tersimpan, tetapi gagal kirim ke Telegram: ' . $result['telegram_error'], variant: 'danger');
             }
 
             if ($result['drive_uploaded']) {
@@ -1323,6 +1423,131 @@ new class extends Component {
                     </details>
                 </div>
                 @endif
+            </form>
+        </section>
+        </div>
+
+        {{-- TELEGRAM BACKUP SECTION --}}
+        @php
+            $telegramService = app(\App\Services\TelegramBackupService::class);
+            $isTelegramReady = trim((string) $telegramBotToken) !== '' && trim((string) $telegramChatId) !== '';
+        @endphp
+        <div x-show="tab === 'backup'" x-transition.opacity.duration.300ms style="display: none;">
+        <section>
+            <form wire:submit="saveAutoBackupSettings" class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl p-6">
+                <div class="flex items-center justify-between gap-4 mb-6">
+                    <div>
+                        <div class="flex items-center flex-wrap gap-2">
+                            <h3 class="text-base font-semibold text-zinc-900 dark:text-white">Kirim Backup ke Telegram</h3>
+                            <flux:badge size="sm" color="indigo">Direkomendasikan</flux:badge>
+                            @if($isTelegramReady)
+                                <flux:badge size="sm" variant="success" icon="check-circle">Siap Mengirim</flux:badge>
+                            @else
+                                <flux:badge size="sm" variant="warning" icon="exclamation-circle">Belum Diatur</flux:badge>
+                            @endif
+                        </div>
+                        <p class="text-sm text-zinc-500 mt-1">Kirim file backup database &amp; gambar langsung ke Telegram Owner/Grup IT tanpa setting domain atau Google Console.</p>
+                    </div>
+                    <flux:switch wire:model.live="telegramBackupEnabled" />
+                </div>
+
+                <div class="space-y-5 transition-opacity {{ $telegramBackupEnabled ? 'opacity-100' : 'opacity-60' }}">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <flux:input
+                            type="password"
+                            wire:model.live="telegramBotToken"
+                            label="Telegram Bot Token"
+                            placeholder="1234567890:AAHxxxxxxxxxxxxxxxxxxxxxxxx"
+                            description="Dapatkan dari @BotFather di Telegram (perintah /newbot)."
+                        />
+
+                        <div>
+                            <flux:input
+                                wire:model.live="telegramChatId"
+                                label="Telegram Chat ID Tujuan"
+                                placeholder="Contoh: 123456789 atau -1001234567890"
+                                description="Bisa lebih dari satu tujuan, pisahkan dengan koma (,)."
+                            />
+                            <div class="mt-2">
+                                <flux:button type="button" wire:click="detectTelegramChats" variant="outline" icon="magnifying-glass" size="xs">
+                                    Deteksi Chat ID Otomatis
+                                </flux:button>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if(count($detectedTelegramChats) > 0)
+                        <div class="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-2">
+                            <div class="text-xs font-semibold text-indigo-900 dark:text-indigo-200">Chat Telegram Terdeteksi (klik untuk memilih):</div>
+                            <div class="flex flex-wrap gap-2">
+                                @foreach($detectedTelegramChats as $chat)
+                                    <button
+                                        type="button"
+                                        wire:click="selectDetectedTelegramChat('{{ $chat['id'] }}')"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-indigo-200 dark:border-indigo-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-indigo-500 transition-colors shadow-xs"
+                                    >
+                                        <span>{{ $chat['title'] }}</span>
+                                        <span class="font-mono text-[11px] text-zinc-400">({{ $chat['id'] }} &bull; {{ $chat['type'] }})</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+
+                    <flux:select wire:model.live="telegramBackupMode" label="Isi File Backup untuk Telegram">
+                        <option value="all">Database &amp; Gambar Lengkap (Otomatis dipecah per 45 MB jika besar)</option>
+                        <option value="database_only">Database Saja (.zip ringan, tanpa gambar)</option>
+                    </flux:select>
+
+                    <details class="border border-sky-200 dark:border-sky-800/60 rounded-xl p-4 bg-sky-50/60 dark:bg-sky-950/20 text-xs text-zinc-700 dark:text-zinc-300" {{ !$isTelegramReady ? 'open' : '' }}>
+                        <summary class="cursor-pointer font-semibold text-sky-900 dark:text-sky-200 flex items-center justify-between">
+                            <span>Panduan Setup Telegram Backup (Cukup 1 Menit, Tanpa Edit .env)</span>
+                            <span class="text-[11px] font-normal text-sky-700 dark:text-sky-300">{{ $isTelegramReady ? 'Klik untuk lihat panduan' : 'Ikuti 4 langkah di bawah' }}</span>
+                        </summary>
+                        <div class="mt-3 pt-3 border-t border-sky-200/70 dark:border-sky-800/50 space-y-3 leading-relaxed">
+                            <ol class="list-decimal list-inside space-y-2">
+                                <li>
+                                    <strong>Buat Bot Telegram:</strong> Buka Telegram, cari <strong>@BotFather</strong> &rarr; kirim perintah <code class="px-1 py-0.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700">/newbot</code> &rarr; isi nama bot &amp; username (harus berakhiran <code>bot</code>, mis. <code>tokoku_backup_bot</code>) &rarr; salin <strong>HTTP API Token</strong> ke kolom <em>Telegram Bot Token</em> di atas.
+                                </li>
+                                <li>
+                                    <strong>Aktifkan Chat Tujuan:</strong>
+                                    <ul class="list-disc list-inside ml-4 mt-1 space-y-0.5 text-zinc-600 dark:text-zinc-400">
+                                        <li><strong>Chat Pribadi:</strong> Buka link bot Anda (<code>t.me/username_bot</code>) lalu klik tombol <strong>Start</strong>.</li>
+                                        <li><strong>Grup Perusahaan (Disarankan):</strong> Masukkan bot ke grup backup IT/Owner, jadikan bot sebagai <strong>Admin Grup</strong> (atau kirim perintah <code>/start</code> di grup) agar sistem dapat mendeteksi ID grupnya.</li>
+                                    </ul>
+                                </li>
+                                <li>
+                                    <strong>Deteksi &amp; Uji Coba:</strong> Klik tombol <strong>Deteksi Chat ID Otomatis</strong> &rarr; klik nama/grup yang muncul &rarr; nyalakan saklar di kanan atas &rarr; klik <strong>Test Kirim Telegram</strong> &rarr; lalu klik <strong>Simpan Konfigurasi</strong>.
+                                </li>
+                                <li>
+                                    <strong>Cara Restore Jika Dibutuhkan:</strong> Unduh file <code>.zip</code> dari chat Telegram &rarr; klik tombol <strong>Unggah (.zip)</strong> pada bagian <em>Cadangkan Database</em> di paling atas halaman ini &rarr; klik <strong>Restore</strong>.
+                                </li>
+                            </ol>
+                            <div class="p-2.5 rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-sky-200/70 dark:border-sky-800/50 text-[11px] text-zinc-600 dark:text-zinc-400">
+                                <strong>Info Ukuran File:</strong> Telegram membatasi 50 MB per file. Jika total <em>Database + Gambar</em> Anda melebihi 45 MB, sistem otomatis mengirim file <strong>Database</strong> terlebih dahulu lalu memecah folder <strong>Gambar</strong> menjadi beberapa bagian (<code>Part 1</code>, <code>Part 2</code>, dst.) sehingga proses kirim tetap berjalan lancar.
+                            </div>
+                        </div>
+                    </details>
+
+                    @if($testTelegramResult)
+                        <div class="p-3 text-sm rounded-lg border flex items-start gap-2 {{ $testTelegramResult['status'] === 'success' ? 'bg-green-50 border-green-200 text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300' : 'bg-red-50 border-red-200 text-red-800 dark:bg-red-900/30 dark:border-red-800 dark:text-red-300' }}">
+                            @if($testTelegramResult['status'] === 'success')
+                                <flux:icon.check-circle class="w-5 h-5 shrink-0" />
+                            @else
+                                <flux:icon.exclamation-circle class="w-5 h-5 shrink-0" />
+                            @endif
+                            <div class="font-medium">{{ $testTelegramResult['message'] }}</div>
+                        </div>
+                    @endif
+
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <flux:button type="button" wire:click="testTelegramBackup" variant="outline" icon="paper-airplane" size="sm">Test Kirim Telegram</flux:button>
+                            <flux:button type="button" wire:click="createBackup" variant="primary" icon="document-duplicate" size="sm">Buat Backup &amp; Kirim Sekarang</flux:button>
+                        </div>
+                        <flux:button type="submit" :variant="$this->hasUnsavedChanges() ? 'primary' : 'outline'" icon="check" size="sm" :disabled="!$this->hasUnsavedChanges()">Simpan Konfigurasi</flux:button>
+                    </div>
+                </div>
             </form>
         </section>
         </div>

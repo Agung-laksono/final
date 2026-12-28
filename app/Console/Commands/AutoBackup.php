@@ -36,12 +36,18 @@ class AutoBackup extends Command
         }
 
         try {
-            $result = $backupService->createBackup(uploadToDrive: true);
+            $result = $backupService->createBackup(uploadToDrive: true, sendToTelegram: true);
 
             if (! empty($result['warning'])) {
                 $this->warn($result['warning']);
             }
             $this->info('Backup berhasil dibuat: '.$result['name']);
+
+            if ($result['telegram_sent']) {
+                $this->info("Pengiriman ke Telegram berhasil ({$result['telegram_files']} file).");
+            } elseif (! empty($result['telegram_error'])) {
+                $this->error('Gagal kirim ke Telegram: '.$result['telegram_error']);
+            }
 
             if ($result['drive_uploaded']) {
                 $this->info('Upload ke Google Drive berhasil.');

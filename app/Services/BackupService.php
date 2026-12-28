@@ -13,7 +13,10 @@ use ZipArchive;
 
 class BackupService
 {
-    public function __construct(private GoogleDriveService $googleDrive) {}
+    public function __construct(
+        private GoogleDriveService $googleDrive,
+        private TelegramBackupService $telegram,
+    ) {}
 
     /**
      * List local backups sorted newest first.
@@ -41,9 +44,9 @@ class BackupService
 
     /**
      * Create a local backup (.zip of all .sqlite databases + public storage, or .sqlite fallback)
-     * and optionally upload to Google Drive when enabled & connected.
+     * and optionally upload to Google Drive / send to Telegram when enabled & connected.
      */
-    public function createBackup(bool $uploadToDrive = true): array
+    public function createBackup(bool $uploadToDrive = true, bool $sendToTelegram = true): array
     {
         if (! Storage::disk('local')->exists('backups')) {
             Storage::disk('local')->makeDirectory('backups');
@@ -70,9 +73,12 @@ class BackupService
                 'warning' => 'Ekstensi ZipArchive PHP tidak aktif! Hanya Database yang diamankan, tanpa gambar.',
                 'drive_uploaded' => false,
                 'drive_error' => null,
+                'telegram_sent' => false,
+                'telegram_files' => 0,
+                'telegram_error' => null,
             ];
 
-            return $this->maybeUploadToDrive($result, $uploadToDrive);
+            return $this->dispatchCloudTargets($result, $uploadToDrive, $sendToTelegram);
         }
 
         $backupName = "backups/{$safeAppName}-backup-{$timestamp}.zip";
@@ -118,9 +124,12 @@ class BackupService
             'warning' => null,
             'drive_uploaded' => false,
             'drive_error' => null,
+            'telegram_sent' => false,
+            'telegram_files' => 0,
+            'telegram_error' => null,
         ];
 
-        return $this->maybeUploadToDrive($result, $uploadToDrive);
+        return $this->dispatchCloudTargets($result, $uploadToDrive, $sendToTelegram);
     }
 
     /**
@@ -196,18 +205,27 @@ class BackupService
         ];
     }
 
-    private function maybeUploadToDrive(array $result, bool $uploadToDrive): array
+    private function dispatchCloudTargets(array $result, bool $uploadToDrive, bool $sendToTelegram): array
     {
-        if (! $uploadToDrive || ! $this->googleDrive->isEnabled() || ! $this->googleDrive->isConnected()) {
-            return $result;
+        if ($uploadToDrive && $this->googleDrive->isEnabled() && $this->googleDrive->isConnected()) {
+            try {
+                $this->googleDrive->uploadFile($result['path'], $result['name']);
+                $result['drive_uploaded'] = true;
+            } catch (\Throwable $e) {
+                Log::error('Gagal upload backup ke Google Drive: '.$e->getMessage());
+                $result['drive_error'] = $e->getMessage();
+            }
         }
 
-        try {
-            $this->googleDrive->uploadFile($result['path'], $result['name']);
-            $result['drive_uploaded'] = true;
-        } catch (\Throwable $e) {
-            Log::error('Gagal upload backup ke Google Drive: '.$e->getMessage());
-            $result['drive_error'] = $e->getMessage();
+        if ($sendToTelegram && $this->telegram->isEnabled() && $this->telegram->isConfigured()) {
+            try {
+                $tgResult = $this->telegram->sendBackup($result['path']);
+                $result['telegram_sent'] = true;
+                $result['telegram_files'] = $tgResult['sent_files'] ?? 1;
+            } catch (\Throwable $e) {
+                Log::error('Gagal mengirim backup ke Telegram: '.$e->getMessage());
+                $result['telegram_error'] = $e->getMessage();
+            }
         }
 
         return $result;
