@@ -4,24 +4,51 @@
             isNotifOpen: false,
             activeMenu: 'main',
             ignoreBackdrop: false,
+            mainInteractive: true,
+            submenuInteractive: true,
+            mainLockTimer: null,
+            submenuLockTimer: null,
             hoverTimer: null,
             isIdle: false,
             idleTimer: null,
+            touchIdleTimer: null,
+            supportsHover() {
+                return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+            },
+            lockMain(ms = 260) {
+                this.mainInteractive = false;
+                if (this.mainLockTimer) clearTimeout(this.mainLockTimer);
+                this.mainLockTimer = setTimeout(() => { this.mainInteractive = true; }, ms);
+            },
+            lockSubmenu(ms = 320) {
+                this.submenuInteractive = false;
+                if (this.submenuLockTimer) clearTimeout(this.submenuLockTimer);
+                this.submenuLockTimer = setTimeout(() => { this.submenuInteractive = true; }, ms);
+            },
             startIdleTimer() {
                 if (this.open) return;
+                if (this.idleTimer) clearTimeout(this.idleTimer);
                 this.idleTimer = setTimeout(() => {
                     this.isIdle = true;
                 }, 4000);
             },
             clearIdle() {
                 this.isIdle = false;
-                if (this.idleTimer) clearTimeout(this.idleTimer);
+                if (this.idleTimer) {
+                    clearTimeout(this.idleTimer);
+                    this.idleTimer = null;
+                }
+                if (this.touchIdleTimer) {
+                    clearTimeout(this.touchIdleTimer);
+                    this.touchIdleTimer = null;
+                }
             },
             init() {
                 this.startIdleTimer();
                 this.$watch('open', value => {
                     if (value) {
                         this.clearIdle();
+                        this.lockMain(260);
                     } else {
                         this.cancelHover();
                         this.startIdleTimer();
@@ -29,6 +56,7 @@
                 });
             },
             hoverMenu(menu) {
+                if (!this.supportsHover()) return;
                 this.cancelHover();
                 this.hoverTimer = setTimeout(() => {
                     this.setActiveMenu(menu);
@@ -45,6 +73,11 @@
                 if (this.activeMenu === menu) return;
                 this.ignoreBackdrop = true;
                 this.activeMenu = menu;
+                if (menu && !['main', 'dashboard', 'workspaces'].includes(menu)) {
+                    this.lockSubmenu(320);
+                } else {
+                    this.lockMain(260);
+                }
                 setTimeout(() => { this.ignoreBackdrop = false; }, 300);
             },
             close() {
@@ -68,13 +101,20 @@
                  
             <div class="fixed z-[900] pointer-events-none print:hidden transition-all duration-500 ease-in-out"
                  :class="isIdle && !open ? 'bottom-1 left-1' : 'bottom-1 lg:bottom-6 left-3 lg:left-8'"
-                 @mouseenter="clearIdle()"
-                 @mouseleave="startIdleTimer()"
-                 @touchstart.passive="clearIdle(); setTimeout(() => startIdleTimer(), 3000)">
+                 @mouseenter="if (supportsHover()) clearIdle()"
+                 @mouseleave="if (supportsHover()) startIdleTimer()"
+                 @touchstart.passive="clearIdle(); touchIdleTimer = setTimeout(() => startIdleTimer(), 3000)">
                 <div class="pointer-events-auto">
                     <style>
                         .speed-dial-menu span {
                             white-space: nowrap !important;
+                        }
+                        .speed-dial-menu,
+                        .speed-dial-menu a,
+                        .speed-dial-menu button,
+                        .speed-dial-menu [role="button"] {
+                            touch-action: manipulation;
+                            -webkit-tap-highlight-color: transparent;
                         }
                     </style>
                     {{-- Speed Dial Container --}}
@@ -89,9 +129,9 @@
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
                      x-transition:leave="transition-none"
                      class="flex-col-reverse gap-3 items-start max-h-[calc(100vh-10rem)]  custom-scrollbar px-6 -mx-6 shrink-0"
-                     x-bind:class="['main', null, 'dashboard', 'workspaces'].includes(activeMenu) ? 'flex' : 'hidden md:flex'">
+                     x-bind:class="[(['main', null, 'dashboard', 'workspaces'].includes(activeMenu) ? 'flex' : 'hidden md:flex'), mainInteractive ? '' : 'pointer-events-none']">
                     {{-- User Profile / Settings --}}
-                    <div class="flex items-center gap-3 cursor-pointer group" @click="setActiveMenu('settings')" @mouseenter="hoverMenu('settings')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'settings' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div class="flex items-center gap-3 cursor-pointer group" @click.stop.prevent="setActiveMenu('settings')" @mouseenter="hoverMenu('settings')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'settings' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="flex items-center justify-center w-12 h-12 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-full shadow-lg group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors" x-bind:class="activeMenu === 'dashboard' ? 'bg-indigo-200 dark:bg-indigo-800' : ''">
                             <flux:avatar :src="auth()->user()->avatarUrl()" :initials="auth()->user()->initials()" class="w-full h-full !rounded-full overflow-hidden object-cover" />
                         </div>
@@ -101,7 +141,7 @@
                     </div>
                     {{-- Keuangan --}}
                     @canany(['finance.dashboard.view', 'finance.inbox.view'])
-                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('finance')" @mouseenter="hoverMenu('finance')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'finance' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click.stop.prevent="setActiveMenu('finance')" @mouseenter="hoverMenu('finance')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'finance' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="flex items-center justify-center w-12 h-12 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-full shadow-lg group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors text-zinc-600 dark:text-zinc-400" x-bind:class="activeMenu === 'finance' ? 'bg-blue-200 dark:bg-blue-800' : ''">
                             <flux:icon.banknotes class="w-5 h-5" />
                             <livewire:layout.sidebar-badge type="module_finance"  :wire:key="($badgePrefix ?? 'float') . '-item-1'" />
@@ -115,7 +155,7 @@
                     @endcanany
                     {{-- Penjualan --}}
                     @can('sales.dashboard.view')
-                    <div wire:key="menu-sales" class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('sales')" @mouseenter="hoverMenu('sales')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'sales' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div wire:key="menu-sales" class="relative flex items-center gap-3 cursor-pointer group w-max" @click.stop.prevent="setActiveMenu('sales')" @mouseenter="hoverMenu('sales')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'sales' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="relative flex items-center justify-center w-12 h-12 bg-emerald-100 dark:bg-emerald-900/40 border border-emerald-200 dark:border-emerald-800 rounded-full shadow-lg group-hover:bg-emerald-200 dark:group-hover:bg-emerald-900/60 transition-colors text-emerald-600 dark:text-emerald-400" x-bind:class="activeMenu === 'sales' ? 'bg-emerald-200 dark:bg-emerald-800' : ''">
                             <flux:icon.calculator class="w-5 h-5" />
                             <livewire:layout.sidebar-badge type="module_sales" :wire:key="($badgePrefix ?? 'float') . '-item-2'" />
@@ -132,7 +172,7 @@
                     {{-- Produksi --}}
                     @if(is_production_enabled())
                     @can('production.dashboard.view')
-                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('production')" @mouseenter="hoverMenu('production')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'production' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click.stop.prevent="setActiveMenu('production')" @mouseenter="hoverMenu('production')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'production' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="relative flex items-center justify-center w-12 h-12 bg-purple-100 dark:bg-purple-900/40 border border-purple-200 dark:border-purple-800 rounded-full shadow-lg group-hover:bg-purple-200 dark:group-hover:bg-purple-900/60 transition-colors text-purple-600 dark:text-purple-400" x-bind:class="activeMenu === 'production' ? 'bg-purple-200 dark:bg-purple-800' : ''">
                             <flux:icon.wrench-screwdriver class="w-5 h-5" />
                             <livewire:layout.sidebar-badge type="module_production"  :wire:key="($badgePrefix ?? 'float') . '-item-3'" />
@@ -147,7 +187,7 @@
                     @endif
                     {{-- Pembelian --}}
                     @can('purchase.dashboard.view')
-                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('purchase')" @mouseenter="hoverMenu('purchase')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'purchase' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click.stop.prevent="setActiveMenu('purchase')" @mouseenter="hoverMenu('purchase')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'purchase' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="relative flex items-center justify-center w-12 h-12 bg-sky-100 dark:bg-sky-900/40 border border-sky-200 dark:border-sky-800 rounded-full shadow-lg group-hover:bg-sky-200 dark:group-hover:bg-sky-900/60 transition-colors text-sky-600 dark:text-sky-400" x-bind:class="activeMenu === 'purchase' ? 'bg-sky-200 dark:bg-sky-800' : ''">
                             <flux:icon.shopping-cart class="w-5 h-5" />
                             <livewire:layout.sidebar-badge type="module_purchase"  :wire:key="($badgePrefix ?? 'float') . '-item-4'" />
@@ -161,7 +201,7 @@
                     @endcan
                     {{-- Inventory --}}
                     @can('inventory.view')
-                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click="setActiveMenu('inventory')" @mouseenter="hoverMenu('inventory')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'inventory' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
+                    <div class="relative flex items-center gap-3 cursor-pointer group w-max" @click.stop.prevent="setActiveMenu('inventory')" @mouseenter="hoverMenu('inventory')" @mouseleave="cancelHover()" x-bind:class="activeMenu !== null && activeMenu !== 'inventory' ? 'opacity-40 scale-95 grayscale' : 'opacity-100 scale-100'">
                         <div class="relative flex items-center justify-center w-12 h-12 bg-amber-100 dark:bg-amber-900/40 border border-amber-200 dark:border-amber-800 rounded-full shadow-lg group-hover:bg-amber-200 dark:group-hover:bg-amber-900/60 transition-colors text-amber-600 dark:text-amber-400" x-bind:class="activeMenu === 'inventory' ? 'bg-amber-200 dark:bg-amber-800' : ''">
                             <flux:icon.cube class="w-5 h-5" />
                             <livewire:layout.sidebar-badge type="module_inventory"  :wire:key="($badgePrefix ?? 'float') . '-item-5'" />
@@ -195,6 +235,7 @@
                 </div>
                                 {{-- INVENTORY SUBMENU (MULTI-COLUMN) --}}
                 <div x-show="open && activeMenu === 'inventory'"
+                       x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                        x-transition:enter="transition ease-out duration-300 transform delay-75"
                        x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -296,6 +337,7 @@
                 </div>
                 {{-- PURCHASE SUBMENU --}}
                 <div x-show="open && activeMenu === 'purchase'"
+                     x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                      x-transition:enter="transition ease-out duration-300 transform delay-75"
                      x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -367,6 +409,7 @@
 
                 {{-- PRODUCTION SUBMENU --}}
                 <div x-show="open && activeMenu === 'production'"
+                     x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                      x-transition:enter="transition ease-out duration-300 transform delay-75"
                      x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -409,6 +452,7 @@
                 </div>
                 {{-- SALES SUBMENU --}}
                 <div x-show="open && activeMenu === 'sales'"
+                     x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                      x-transition:enter="transition ease-out duration-300 transform delay-75"
                      x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -472,6 +516,7 @@
                 </div>
                 {{-- FINANCE SUBMENU --}}
                 <div x-show="open && activeMenu === 'finance'"
+                     x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                      x-transition:enter="transition ease-out duration-300 transform delay-75"
                      x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -546,6 +591,7 @@
                 </div>
                 {{-- SETTINGS SUBMENU --}}
                 <div x-show="open && activeMenu === 'settings'"
+                     x-bind:class="submenuInteractive ? '' : 'pointer-events-none'"
                      x-transition:enter="transition ease-out duration-300 transform delay-75"
                      x-transition:enter-start="opacity-0 translate-y-4 scale-95"
                      x-transition:enter-end="opacity-100 translate-y-0 scale-100"
@@ -590,7 +636,7 @@
             </div>
             {{-- Mobile Submenu Back Pill (Thumb Zone) --}}
             <div x-show="open && activeMenu && !['main', 'dashboard', 'workspaces'].includes(activeMenu)" x-transition.opacity.duration.200ms class="md:hidden mb-2.5 flex items-center">
-                <button type="button" @click="activeMenu = null" class="flex items-center gap-2 text-zinc-700 dark:text-zinc-200 bg-white/95 dark:bg-zinc-800/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-zinc-200 dark:border-zinc-700 active:scale-95 transition-transform">
+                <button type="button" @click.stop.prevent="setActiveMenu(null)" class="flex items-center gap-2 text-zinc-700 dark:text-zinc-200 bg-white/95 dark:bg-zinc-800/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-zinc-200 dark:border-zinc-700 active:scale-95 transition-transform touch-manipulation">
                     <flux:icon.arrow-left class="w-4 h-4" />
                     <span class="text-sm font-semibold">Kembali</span>
                 </button>
@@ -608,10 +654,10 @@
                         return \App\Models\Setting::where('key', 'pwa_name')->value('value') ?? 'Menu';
                     });
                 @endphp
-                <button @click="open = !open; if(!open) setTimeout(() => activeMenu = null, 300); else activeMenu = null; clearIdle(); startIdleTimer();"
+                <button @click.stop="open = !open; if(!open) setTimeout(() => activeMenu = null, 300); else activeMenu = null; clearIdle(); startIdleTimer();"
                         :aria-expanded="open.toString()"
                         aria-label="Menu Navigasi Utama"
-                        class="relative bg-indigo-600 text-white shadow-xl hover:shadow-indigo-500/50 flex items-center justify-center transition-all duration-500 focus:outline-none z-20 group/fab hover:opacity-100"
+                        class="relative touch-manipulation bg-indigo-600 text-white shadow-xl hover:shadow-indigo-500/50 flex items-center justify-center transition-all duration-500 focus:outline-none z-20 group/fab hover:opacity-100"
                         :class="isIdle && !open ? 'w-12 h-12 lg:w-14 lg:h-14 rounded-2xl shadow-md border border-indigo-400/40 bg-indigo-600/85 dark:bg-indigo-600/85 opacity-70' : 'w-12 h-12 lg:w-16 lg:h-16 rounded-full hover:scale-105 opacity-100 grayscale-0'"
                         title="{{ $fabAppName }}">
                     
