@@ -2677,3 +2677,26 @@ test('only super admin can force complete single or bulk processing sales orders
         ->and($soBulk2->fresh()->status)->toBe('completed')
         ->and($reqBulk->fresh()->status)->toBe('archived');
 });
+
+test('settings layout hides duplicate vertical settings sidebar on desktop when layout_mode is sidebar', function () {
+    $superAdmin = User::factory()->create();
+    $superAdmin->assignRole('Super Admin');
+
+    $sidebarHtml = $this->actingAs($superAdmin)
+        ->withCookie('layout_mode', 'sidebar')
+        ->get(route('settings.workflow'))
+        ->assertOk()
+        ->getContent();
+
+    expect($sidebarHtml)->toContain('settings-sidebar w-full lg:hidden')
+        ->and($sidebarHtml)->toContain('md:gap-8 lg:gap-0');
+
+    $floatingHtml = $this->actingAs($superAdmin)
+        ->withCookie('layout_mode', 'floating')
+        ->get(route('settings.workflow'))
+        ->assertOk()
+        ->getContent();
+
+    expect($floatingHtml)->not->toContain('settings-sidebar w-full lg:hidden')
+        ->and($floatingHtml)->toContain('class="settings-sidebar w-full "');
+});

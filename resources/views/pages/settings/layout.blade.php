@@ -1,4 +1,10 @@
-<div class="flex items-start max-md:flex-col md:gap-8">
+@php
+    $isIframe = request()->query('iframe') || request()->header('X-Is-Iframe') || request()->header('Sec-Fetch-Dest') === 'iframe';
+    $layoutMode = $isIframe ? 'iframe' : request()->cookie('layout_mode', 'floating');
+    $hasHeaderSubmenu = $layoutMode === 'sidebar';
+@endphp
+
+<div class="flex items-start max-md:flex-col {{ $hasHeaderSubmenu ? 'md:gap-8 lg:gap-0' : 'md:gap-8' }}">
     <style>
         @media (min-width: 768px) {
             .settings-sidebar {
@@ -8,8 +14,8 @@
         }
     </style>
 
-    {{-- NAV: Desktop = sidebar vertikal | Mobile = horizontal scrollable pill tabs --}}
-    <div class="settings-sidebar w-full">
+    {{-- NAV: Desktop = sidebar vertikal (disembunyikan pada >= lg saat mode layout 'sidebar' karena sudah ada sub-menu header) | Mobile = horizontal scrollable pill tabs --}}
+    <div class="settings-sidebar w-full {{ $hasHeaderSubmenu ? 'lg:hidden' : '' }}">
 
         {{-- Desktop nav --}}
         <div class="hidden md:block">
