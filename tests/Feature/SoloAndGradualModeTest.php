@@ -2426,3 +2426,107 @@ test('system update countdown warns users then locks login and routes in mainten
             'updating' => false,
         ]);
 });
+
+test('gradual sales delegation keeps staff payments pending for owner validation and hides inline procurement buttons from staf sales', function () {
+    $owner = User::factory()->create();
+    $owner->assignRole('Super Admin');
+
+    $defaults = app(BusinessModeService::class)->ensureSoloDefaults($owner->id);
+
+    $salesStaff = User::factory()->create(['brand_id' => $defaults['brand_id']]);
+    $salesStaff->assignRole('Staf Sales');
+
+    // Hubungkan brand dengan rekening kas agar Staf Sales bisa memilih rekening saat input bayar
+    $brand = Brand::find($defaults['brand_id']);
+    $brand->financeAccounts()->sync([$defaults['finance_account_id']]);
+
+    $modeService = app(BusinessModeService::class);
+    $modeService->setMode(BusinessModeService::MODE_GRADUAL);
+    $modeService->setAreaDelegated('sales', true);
+    $modeService->setAreaDelegated('finance', false);
+    $modeService->setAreaDelegated('warehouse', false);
+
+    expect(can_auto_verify_sales_payment($salesStaff))->toBeFalse()
+        ->and(can_auto_verify_sales_payment($owner))->toBeTrue();
+
+    $customer = Customer::create(['name' => 'Toko Melati']);
+    $item = Item::create([
+        'code' => 'PRD-GRAD-01',
+        'name' => 'Meja Kerja Jati',
+        'unit_id' => $defaults['unit_id'],
+        'type_id' => $defaults['type_id'],
+        'category_id' => $defaults['category_id'],
+        'purchase_price' => 400000,
+        'selling_price' => 1000000,
+        'is_active' => true,
+        'is_approved' => true,
+    ]);
+
+    $so = SalesOrder::create([
+        'so_number' => 'SO-GRAD-001',
+        'customer_id' => $customer->id,
+        'brand_id' => $defaults['brand_id'],
+        'order_date' => now()->toDateString(),
+        'status' => 'processing',
+        'payment_status' => 'unpaid',
+        'total_amount' => 1000000,
+        'created_by' => $salesStaff->id,
+    ]);
+
+    SalesOrderItem::create([
+        'sales_order_id' => $so->id,
+        'item_id' => $item->id,
+        'qty' => 1,
+        'unit_price' => 1000000,
+        'subtotal' => 1000000,
+    ]);
+
+    $so->checkStockAndCreateInventoryRequests();
+
+    // 1. Staf Sales tidak melihat tombol Buat Produksi / Buat PO Belanja di detail SO
+    $this->actingAs($salesStaff);
+    Volt::test('sales-order.detail-modal')
+        ->dispatch('open-detail-modal', orderId: $so->id)
+        ->assertDontSee('Buat Produksi')
+        ->assertDontSee('Buat PO Belanja')
+        ->assertSee('Menunggu Tindak Lanjut Owner / Pengadaan');
+
+    // Sedangkan Owner tetap melihat kedua tombol pengadaan inline
+    $this->actingAs($owner);
+    Volt::test('sales-order.detail-modal')
+        ->dispatch('open-detail-modal', orderId: $so->id)
+        ->assertSee('Buat Produksi')
+        ->assertSee('Buat PO Belanja');
+
+    // 2. Staf Sales menginput pembayaran -> wajib berstatus pending (tidak langsung verified)
+    $this->actingAs($salesStaff);
+    Volt::test('sales-order.payment-modal')
+        ->dispatch('open-payment-modal', orderId: $so->id)
+        ->set('amount', 1000000)
+        ->set('payment_method', 'transfer')
+        ->set('finance_account_id', $defaults['finance_account_id'])
+        ->set('payment_date', now()->toDateString())
+        ->set('proof', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        ->call('savePayment')
+        ->assertHasNoErrors();
+
+    $payment = SalesPayment::where('sales_order_id', $so->id)->first();
+    expect($payment)->not->toBeNull()
+        ->and($payment->status)->toBe('pending');
+
+    $account = FinanceAccount::find($defaults['finance_account_id']);
+    expect((float) $account->current_balance)->toBe(0.0)
+        ->and($so->fresh()->payment_status)->toBe('unpaid');
+
+    // 3. Owner memvalidasi pembayaran tersebut langsung dari Kokpit (/dashboard)
+    $this->actingAs($owner);
+    Volt::test('dashboard.solo-cockpit')
+        ->call('openListModal', 'finance')
+        ->assertSee('Pembayaran Pelanggan Menunggu Validasi')
+        ->assertSee($so->so_number)
+        ->call('verifySalesPayment', $payment->id);
+
+    expect($payment->fresh()->status)->toBe('verified')
+        ->and((float) $account->fresh()->current_balance)->toBe(1000000.0)
+        ->and($so->fresh()->payment_status)->toBe('paid');
+});

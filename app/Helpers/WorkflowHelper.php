@@ -105,6 +105,34 @@ if (! function_exists('requires_finance_approval')) {
     }
 }
 
+if (! function_exists('can_auto_verify_sales_payment')) {
+    /**
+     * Apakah input pembayaran penjualan boleh langsung berstatus verified?
+     * - Jika validasi Finance diaktifkan (requires_finance_approval), selalu menunggu validasi (pending).
+     * - Di Mode Solo, pemilik adalah satu-satunya operator sehingga langsung auto-verified.
+     * - Di Mode Bertahap (+1) / Tim, hanya auto-verified jika penginput berwenang memvalidasi keuangan
+     *   (Super Admin, Manager, atau pemegang izin sales.payment.validate); input dari staf/sales
+     *   tetap berstatus pending agar divalidasi Owner atau Finance.
+     */
+    function can_auto_verify_sales_payment(?\App\Models\User $user = null): bool
+    {
+        if (requires_finance_approval()) {
+            return false;
+        }
+
+        if (is_solo_mode()) {
+            return true;
+        }
+
+        $actor = $user ?? auth()->user();
+        if (! $actor) {
+            return false;
+        }
+
+        return $actor->hasAnyRole(['Super Admin', 'Manager']) || $actor->can('sales.payment.validate');
+    }
+}
+
 // ------------------------------------------------------------------
 // PURCHASE
 // ------------------------------------------------------------------

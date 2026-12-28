@@ -156,7 +156,7 @@ $savePayment = function () {
         'status' => 'pending', // Menunggu validasi Finance
     ]);
 
-    if (!requires_finance_approval() && $this->finance_account_id) {
+    if (can_auto_verify_sales_payment() && $this->finance_account_id) {
         // Auto-approve payment
         $financeService = app(\Modules\Finance\Services\FinanceService::class);
         $financeService->approveSalesPayment($payment, $this->finance_account_id, auth()->id());
@@ -188,7 +188,7 @@ $savePayment = function () {
             }
         }
 
-        \Flux::toast('Bukti pembayaran berhasil diunggah. Menunggu validasi Finance.', variant: 'success');
+        \Flux::toast('Bukti pembayaran berhasil diunggah. Menunggu validasi Owner / Finance.', variant: 'success');
     }
     
     \App\Events\KanbanUpdated::safeDispatch('finance_inbox');
@@ -205,15 +205,15 @@ $savePayment = function () {
 };
 
 $verifyPayment = function ($paymentId) {
-    $payment = SalesPayment::with('financeAccount')->find($paymentId);
+    $payment = SalesPayment::with(['financeAccount', 'salesOrder'])->find($paymentId);
     if (!$payment || $payment->status !== 'pending') return;
 
     // Hanya yang punya hak akses yang bisa masuk
-    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasRole('Super Admin'), 403);
+    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
 
-    // Kunci khusus: Jika ditujukan ke suatu kas, maka hanya PIC (atau Super Admin) yang boleh validasi
+    // Kunci khusus: Jika ditujukan ke suatu kas, maka hanya PIC (atau Super Admin / Manager) yang boleh validasi
     if ($payment->finance_account_id && $payment->financeAccount && $payment->financeAccount->user_id) {
-        if (!auth()->user()->hasRole('Super Admin') && $payment->financeAccount->user_id !== auth()->id()) {
+        if (!auth()->user()->hasAnyRole(['Super Admin', 'Manager']) && $payment->financeAccount->user_id !== auth()->id()) {
             \Flux::toast("Hanya penanggung jawab kas ({$payment->financeAccount->name}) yang bisa memvalidasi pembayaran ini.", variant: 'danger');
             return;
         }
@@ -244,6 +244,8 @@ $verifyPayment = function ($paymentId) {
         \Flux::toast('Pembayaran diverifikasi!', variant: 'success');
         $this->order->load('payments');
         $this->dispatch('status-updated');
+        $this->dispatch('payment-saved');
+        $this->dispatch('refresh-sales-orders');
         \App\Events\KanbanUpdated::safeDispatch('sales_order');
     } catch (\Exception $e) {
         \Flux::toast('Gagal memvalidasi: ' . $e->getMessage(), variant: 'danger');
@@ -251,14 +253,14 @@ $verifyPayment = function ($paymentId) {
 };
 
 $rejectPayment = function ($paymentId) {
-    $payment = SalesPayment::with('financeAccount')->find($paymentId);
+    $payment = SalesPayment::with(['financeAccount', 'salesOrder'])->find($paymentId);
     if (!$payment || $payment->status !== 'pending') return;
 
-    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasRole('Super Admin'), 403);
+    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
 
-    // Kunci khusus: Jika ditujukan ke suatu kas, maka hanya PIC (atau Super Admin) yang boleh validasi/tolak
+    // Kunci khusus: Jika ditujukan ke suatu kas, maka hanya PIC (atau Super Admin / Manager) yang boleh validasi/tolak
     if ($payment->finance_account_id && $payment->financeAccount && $payment->financeAccount->user_id) {
-        if (!auth()->user()->hasRole('Super Admin') && $payment->financeAccount->user_id !== auth()->id()) {
+        if (!auth()->user()->hasAnyRole(['Super Admin', 'Manager']) && $payment->financeAccount->user_id !== auth()->id()) {
             \Flux::toast("Hanya penanggung jawab kas ({$payment->financeAccount->name}) yang bisa menolak pembayaran ini.", variant: 'danger');
             return;
         }
@@ -270,6 +272,9 @@ $rejectPayment = function ($paymentId) {
         
         \Flux::toast('Pembayaran ditolak.', variant: 'warning');
         $this->order->load('payments');
+        $this->dispatch('status-updated');
+        $this->dispatch('payment-saved');
+        $this->dispatch('refresh-sales-orders');
     } catch (\Exception $e) {
         \Flux::toast('Gagal menolak: ' . $e->getMessage(), variant: 'danger');
     }
@@ -417,7 +422,18 @@ $rejectPayment = function ($paymentId) {
                                 </div>
                                 
                                 @if($payment->status === 'pending')
-                                    <div class="mt-2 text-[10px] italic text-amber-600 dark:text-amber-500 border-t border-amber-200 dark:border-amber-800 pt-2">Menunggu pengecekan Finance...</div>
+                                    @if(auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']))
+                                        <div class="mt-2 pt-2 border-t border-amber-200 dark:border-amber-800 flex items-center gap-2 flex-wrap">
+                                            <flux:button size="xs" variant="primary" icon="check" wire:click="verifyPayment({{ $payment->id }})" wire:confirm="Validasi pembayaran ini dan masukkan ke saldo kas?">
+                                                Validasi
+                                            </flux:button>
+                                            <flux:button size="xs" variant="danger" icon="x-mark" wire:click="rejectPayment({{ $payment->id }})" wire:confirm="Tolak pembayaran ini?">
+                                                Tolak
+                                            </flux:button>
+                                        </div>
+                                    @else
+                                        <div class="mt-2 text-[10px] italic text-amber-600 dark:text-amber-500 border-t border-amber-200 dark:border-amber-800 pt-2">Menunggu validasi Owner / Finance...</div>
+                                    @endif
                                 @elseif($payment->status === 'rejected' && $payment->rejection_reason)
                                     <div class="mt-2 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-2 rounded border border-red-100 dark:border-red-900/50">
                                         <strong class="block mb-0.5">Alasan Penolakan:</strong>

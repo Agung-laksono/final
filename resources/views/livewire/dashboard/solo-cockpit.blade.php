@@ -8,11 +8,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Finance\Models\FinanceAccount;
 use Modules\Finance\Models\FinanceTransaction;
+use Modules\Finance\Services\FinanceService;
 use Modules\Inventory\Models\InventoryRequest;
 use Modules\Inventory\Models\Item;
 use Modules\Production\Models\ProductionOrder;
 use Modules\Purchase\Models\PurchaseOrder;
 use Modules\Sales\Models\SalesOrder;
+use Modules\Sales\Models\SalesPayment;
 
 state([
     'activeTab' => 'orders', // 'orders' | 'production' | 'procurement' | 'finance' | 'low_stock'
@@ -63,6 +65,7 @@ $summary = computed(function () {
 
     $pendingRequestsCount = InventoryRequest::whereIn('status', ['draft', 'review'])->count();
     $activePoCount = PurchaseOrder::whereIn('status', ['draft', 'pending_approval', 'processing', 'partially_received'])->count();
+    $pendingSalesPaymentsCount = SalesPayment::where('status', 'pending')->count();
 
     $cashBalance = FinanceAccount::accessibleBy()->where('is_active', true)->sum('current_balance');
     $monthIncome = FinanceTransaction::where('type', 'income')
@@ -83,6 +86,7 @@ $summary = computed(function () {
         'prod_receiving' => $prodReceiving,
         'pending_requests_count' => $pendingRequestsCount,
         'active_po_count' => $activePoCount,
+        'pending_sales_payments_count' => $pendingSalesPaymentsCount,
         'cash_balance' => $cashBalance,
         'month_income' => $monthIncome,
         'month_expense' => $monthExpense,
@@ -129,6 +133,7 @@ $activeOrders = computed(function () {
     })->when($this->statusFilter === 'action_needed', function ($collection) {
         return $collection->filter(function ($order) {
             return $order->payment_status !== 'paid'
+                || $order->payments->where('status', 'pending')->isNotEmpty()
                 || ($order->linked_pending_requests ?? collect())->isNotEmpty()
                 || ($order->linked_productions ?? collect())->isNotEmpty();
         })->values();
@@ -222,6 +227,55 @@ $recentFinanceTransactions = computed(function () {
         ->limit(20)
         ->get();
 });
+
+$pendingSalesPayments = computed(function () {
+    return SalesPayment::with(['salesOrder.customer', 'creator', 'financeAccount'])
+        ->where('status', 'pending')
+        ->when($this->search, function ($q) {
+            $term = '%'.$this->search.'%';
+            $q->where(function ($sq) use ($term) {
+                $sq->whereHas('salesOrder', fn ($soq) => $soq->where('so_number', 'like', $term)
+                    ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', $term)))
+                    ->orWhereHas('creator', fn ($uq) => $uq->where('name', 'like', $term));
+            });
+        })
+        ->latest('id')
+        ->limit(20)
+        ->get();
+});
+
+$verifySalesPayment = function (int $paymentId) {
+    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
+
+    $payment = SalesPayment::with(['salesOrder', 'financeAccount'])->find($paymentId);
+    if (! $payment || $payment->status !== 'pending') {
+        return;
+    }
+
+    if (! $payment->finance_account_id) {
+        \Flux::toast('Rekening tujuan belum ditentukan pada pembayaran ini.', variant: 'warning');
+        return;
+    }
+
+    app(FinanceService::class)->approveSalesPayment($payment, $payment->finance_account_id, auth()->id());
+    \Flux::toast('Pembayaran berhasil divalidasi & masuk ke saldo kas.', variant: 'success');
+    $this->dispatch('status-updated');
+    $this->dispatch('payment-saved');
+};
+
+$rejectSalesPayment = function (int $paymentId) {
+    abort_unless(auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
+
+    $payment = SalesPayment::with(['salesOrder'])->find($paymentId);
+    if (! $payment || $payment->status !== 'pending') {
+        return;
+    }
+
+    app(FinanceService::class)->rejectPayment($payment, 'Ditolak oleh verifikator dari Kokpit', auth()->id());
+    \Flux::toast('Pembayaran ditolak.', variant: 'warning');
+    $this->dispatch('status-updated');
+    $this->dispatch('payment-saved');
+};
 
 $routeToPurchase = function ($requestId) {
     abort_unless(auth()->user()->can('inventory.request.update') || auth()->user()->hasAnyRole(['Super Admin', 'Manager']), 403);
@@ -415,7 +469,11 @@ $startMaklon = function ($prodId) {
             <div class="text-base sm:text-2xl font-black text-zinc-900 dark:text-white mt-1 sm:mt-2 truncate" title="Rp {{ number_format($s['cash_balance'], 0, ',', '.') }}">Rp {{ number_format($s['cash_balance'], 0, ',', '.') }}</div>
             <div class="flex items-center justify-between gap-1 mt-1">
                 <span class="text-[11px] sm:text-xs text-zinc-500 truncate">
-                    Masuk: <span class="text-emerald-600 font-semibold">+{{ number_format($s['month_income'], 0, ',', '.') }}</span>
+                    @if($s['pending_sales_payments_count'] > 0)
+                        <span class="text-amber-600 dark:text-amber-400 font-bold">{{ $s['pending_sales_payments_count'] }} butuh validasi</span>
+                    @else
+                        Masuk: <span class="text-emerald-600 font-semibold">+{{ number_format($s['month_income'], 0, ',', '.') }}</span>
+                    @endif
                 </span>
                 <span class="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 opacity-80 group-hover:opacity-100">Buka &rarr;</span>
             </div>
@@ -509,7 +567,7 @@ $startMaklon = function ($prodId) {
                         <button type="button" @click="openInstant('finance')"
                             :class="pendingTab === 'finance' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-zinc-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30'"
                             class="whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors text-center">
-                            Saldo Kas
+                            Saldo Kas @if($s['pending_sales_payments_count'] > 0) ({{ $s['pending_sales_payments_count'] }} Validasi) @endif
                         </button>
                         @if($this->lowStockItems->isNotEmpty())
                         <button type="button" @click="openInstant('low_stock')"
@@ -577,6 +635,7 @@ $startMaklon = function ($prodId) {
                         @php
                             $prods = $order->linked_productions ?? collect();
                             $pendingReqs = $order->linked_pending_requests ?? collect();
+                            $pendingPayCount = $order->payments->where('status', 'pending')->count();
                             $paid = (float) ($order->verified_paid_amount ?? 0);
                             $total = (float) ($order->total_amount ?? 0);
                             $payPercent = $total > 0 ? min(100, round(($paid / $total) * 100)) : 0;
@@ -592,6 +651,9 @@ $startMaklon = function ($prodId) {
                                         <flux:badge size="sm" color="amber">DP {{ $payPercent }}%</flux:badge>
                                     @else
                                         <flux:badge size="sm" color="rose">Belum Bayar</flux:badge>
+                                    @endif
+                                    @if($pendingPayCount > 0)
+                                        <flux:badge size="sm" color="amber">{{ $pendingPayCount }} Pending Validasi</flux:badge>
                                     @endif
                                     @if($pendingReqs->isNotEmpty())
                                         <flux:badge size="sm" color="orange">{{ $pendingReqs->count() }} Item Defisit</flux:badge>
@@ -632,10 +694,14 @@ $startMaklon = function ($prodId) {
                             </div>
 
                             <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
-                                <flux:button size="sm" variant="primary" icon="eye" wire:click="$dispatch('open-detail-modal', { orderId: {{ $order->id }} })" class="min-h-[38px] justify-center {{ $order->payment_status === 'paid' ? 'col-span-2' : '' }}">
+                                <flux:button size="sm" variant="primary" icon="eye" wire:click="$dispatch('open-detail-modal', { orderId: {{ $order->id }} })" class="min-h-[38px] justify-center {{ $order->payment_status === 'paid' && $pendingPayCount === 0 ? 'col-span-2' : '' }}">
                                     Lacak & Proses
                                 </flux:button>
-                                @if($order->payment_status !== 'paid')
+                                @if($pendingPayCount > 0)
+                                    <flux:button size="sm" variant="outline" icon="check-circle" wire:click="$dispatch('open-payment-modal', { orderId: {{ $order->id }} })" class="min-h-[38px] justify-center border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300">
+                                        Validasi Bayar
+                                    </flux:button>
+                                @elseif($order->payment_status !== 'paid')
                                     <flux:button size="sm" variant="outline" icon="banknotes" wire:click="$dispatch('open-payment-modal', { orderId: {{ $order->id }} })" class="min-h-[38px] justify-center">
                                         Bayar
                                     </flux:button>
@@ -808,6 +874,49 @@ $startMaklon = function ($prodId) {
                             <div class="text-base sm:text-lg font-black text-rose-700 dark:text-rose-300 mt-0.5">-Rp {{ number_format($s['month_expense'], 0, ',', '.') }}</div>
                         </div>
                     </div>
+
+                    {{-- Pembayaran Pelanggan Menunggu Validasi --}}
+                    @if($this->pendingSalesPayments->isNotEmpty() && (auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager'])))
+                        <div class="space-y-2.5">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                Pembayaran Pelanggan Menunggu Validasi ({{ $this->pendingSalesPayments->count() }})
+                            </h3>
+                            <div class="space-y-2">
+                                @foreach($this->pendingSalesPayments as $pmt)
+                                    <div class="p-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <div class="flex items-start gap-3 min-w-0">
+                                            @if($pmt->proof_path)
+                                                <button type="button" @click="$dispatch('open-lightbox', { url: '{{ Storage::url($pmt->proof_path) }}' })" class="shrink-0 w-12 h-12 rounded-lg overflow-hidden border border-amber-200 dark:border-amber-800 hover:opacity-80 transition" title="Lihat Bukti Transfer">
+                                                    <img src="{{ Storage::url($pmt->proof_path) }}" class="w-full h-full object-cover" />
+                                                </button>
+                                            @endif
+                                            <div class="min-w-0 space-y-0.5">
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <span class="font-mono text-xs font-bold text-zinc-900 dark:text-white">{{ $pmt->salesOrder->so_number ?? '-' }}</span>
+                                                    <flux:badge size="sm" color="amber">Pending</flux:badge>
+                                                    <span class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">Rp {{ number_format($pmt->amount ?? 0, 0, ',', '.') }}</span>
+                                                </div>
+                                                <div class="text-xs text-zinc-700 dark:text-zinc-300 truncate">
+                                                    {{ $pmt->salesOrder->customer->name ?? 'Pelanggan' }} &bull; {{ $pmt->financeAccount->name ?? '-' }} ({{ strtoupper($pmt->payment_method ?? 'transfer') }})
+                                                </div>
+                                                <div class="text-[11px] text-zinc-500">
+                                                    Diinput: <strong>{{ $pmt->creator->name ?? 'Staf' }}</strong> &bull; {{ \Carbon\Carbon::parse($pmt->payment_date)->format('d M Y') }}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0 pt-2 border-t border-amber-200/70 dark:border-amber-800/40 sm:pt-0 sm:border-0">
+                                            <flux:button size="sm" variant="primary" icon="check" wire:click="verifySalesPayment({{ $pmt->id }})" wire:confirm="Validasi pembayaran ini dan masukkan ke saldo kas?">
+                                                Validasi
+                                            </flux:button>
+                                            <flux:button size="sm" variant="danger" icon="x-mark" wire:click="rejectSalesPayment({{ $pmt->id }})" wire:confirm="Tolak pembayaran ini?">
+                                                Tolak
+                                            </flux:button>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
 
                     {{-- Aksi Cepat Catat Kas --}}
                     <div class="grid grid-cols-2 gap-2">

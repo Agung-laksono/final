@@ -771,6 +771,11 @@ $getStatusBadge = function ($status) {
                                         @endif
                                     </div>
                                 </div>
+                                @if($pmtStatus === 'pending' && (auth()->user()->can('sales.payment.validate') || auth()->user()->hasAnyRole(['Super Admin', 'Manager'])))
+                                    <flux:button size="xs" variant="outline" icon="check-circle" wire:click="$dispatch('open-payment-modal', { orderId: {{ $order->id }} })" class="shrink-0">
+                                        Validasi
+                                    </flux:button>
+                                @endif
                                 @if($pmt->proof_path)
                                     <button type="button"
                                             @click.stop="$dispatch('open-lightbox', { url: '{{ Storage::url($pmt->proof_path) }}' })"
@@ -809,7 +814,9 @@ $getStatusBadge = function ($status) {
 
                 @if($linkedRequests->isNotEmpty())
                     @php
-                        $allowInlineProcurement = ! is_area_delegated('warehouse');
+                        $warehouseDelegated = is_area_delegated('warehouse');
+                        $allowInlineProcurement = ! $warehouseDelegated
+                            && (auth()->user()->can('inventory.request.update') || auth()->user()->hasAnyRole(['Super Admin', 'Manager', 'Kepala Sales']));
                     @endphp
                     <div class="rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/20 p-2.5 space-y-2">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -817,11 +824,13 @@ $getStatusBadge = function ($status) {
                                 <flux:icon.exclamation-triangle class="w-3.5 h-3.5 text-amber-600" />
                                 @if($allowInlineProcurement)
                                     Kekurangan Stok — Pilih Tindak Lanjut (Opsi A):
+                                @elseif(! $warehouseDelegated)
+                                    Kekurangan Stok — Menunggu Tindak Lanjut Owner / Pengadaan:
                                 @else
                                     Kekurangan Stok — Menunggu Tindak Lanjut Tim Gudang / PPIC:
                                 @endif
                             </div>
-                            @if(!$allowInlineProcurement && auth()->user()->can('inventory.request.view'))
+                            @if($warehouseDelegated && auth()->user()->can('inventory.request.view'))
                                 <a href="{{ route('inventory.requests') }}" wire:navigate class="text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:underline">
                                     Buka Antrean Gudang &rarr;
                                 </a>
@@ -846,7 +855,7 @@ $getStatusBadge = function ($status) {
                                     </div>
                                 @else
                                     <span class="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-semibold shrink-0">
-                                        Antrean PPIC ({{ strtoupper($req->status) }})
+                                        {{ $warehouseDelegated ? 'Antrean PPIC ('.strtoupper($req->status).')' : 'Menunggu Pengadaan' }}
                                     </span>
                                 @endif
                             </div>
