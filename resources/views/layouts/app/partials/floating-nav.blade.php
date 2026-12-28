@@ -635,7 +635,7 @@
                 </div>
             </div>
             {{-- Mobile Submenu Back Pill (Thumb Zone) --}}
-            <div x-show="open && activeMenu && !['main', 'dashboard', 'workspaces'].includes(activeMenu)" x-transition.opacity.duration.200ms class="md:hidden mb-2.5 flex items-center">
+            <div x-show="open && activeMenu && !['main', 'dashboard', 'workspaces'].includes(activeMenu)" x-transition.opacity.duration.200ms class="md:hidden mb-6 flex items-center">
                 <button type="button" @click.stop.prevent="setActiveMenu(null)" class="flex items-center gap-2 text-zinc-700 dark:text-zinc-200 bg-white/95 dark:bg-zinc-800/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-zinc-200 dark:border-zinc-700 active:scale-95 transition-transform touch-manipulation">
                     <flux:icon.arrow-left class="w-4 h-4" />
                     <span class="text-sm font-semibold">Kembali</span>
