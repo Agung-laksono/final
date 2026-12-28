@@ -42,13 +42,19 @@ new class extends Component {
     public $autoBackupSchedule = 'daily';
     public $autoBackupTime = '23:59';
     public $autoBackupRetention = 30;
-    
+    public $autoCleanDrive = false;
+
     // Google Drive
     public $googleDriveEnabled = false;
+    public $googleDriveAuthMode = 'oauth';
     public $googleDriveFolderId = '';
+    public $googleDriveFolderName = '';
     public $googleDriveClientId = '';
     public $googleDriveClientSecret = '';
     public $googleDriveRefreshToken = '';
+    public $googleDriveEmail = '';
+    public $newDriveFolderName = '';
+    public $cloudBackups = [];
     public $uploadedJsonFile;
     public $testDriveResult = null; // Menyimpan pesan hasil test koneksi
 
@@ -81,16 +87,32 @@ new class extends Component {
         $this->loadBackups();
         $this->loadDataCounts();
         
-        $this->autoBackupEnabled = \App\Models\Setting::where('key', 'backup_auto_enabled')->value('value') === 'true';
-        $this->autoBackupSchedule = \App\Models\Setting::where('key', 'backup_auto_schedule')->value('value') ?? 'daily';
-        $this->autoBackupTime = \App\Models\Setting::where('key', 'backup_auto_time')->value('value') ?? '23:59';
-        $this->autoBackupRetention = \App\Models\Setting::where('key', 'backup_auto_retention')->value('value') ?? 30;
+        $drive = app(\App\Services\GoogleDriveService::class);
 
-        $this->googleDriveEnabled = \App\Models\Setting::where('key', 'google_drive_enabled')->value('value') === 'true';
-        $this->googleDriveFolderId = \App\Models\Setting::where('key', 'google_drive_folder')->value('value') ?? '';
-        $this->googleDriveClientId = \App\Models\Setting::where('key', 'google_drive_client_id')->value('value') ?? '';
-        $this->googleDriveClientSecret = \App\Models\Setting::where('key', 'google_drive_client_secret')->value('value') ?? '';
-        $this->googleDriveRefreshToken = \App\Models\Setting::where('key', 'google_drive_refresh_token')->value('value') ?? '';
+        $this->autoBackupEnabled = \App\Models\Setting::get('backup_auto_enabled') === 'true';
+        $this->autoBackupSchedule = \App\Models\Setting::get('backup_auto_schedule', 'daily') ?? 'daily';
+        $this->autoBackupTime = \App\Models\Setting::get('backup_auto_time', '23:59') ?? '23:59';
+        $this->autoBackupRetention = \App\Models\Setting::get('backup_auto_retention', 30) ?? 30;
+        $this->autoCleanDrive = \App\Models\Setting::get('backup_auto_clean_drive', 'false') === 'true';
+
+        $this->googleDriveEnabled = $drive->isEnabled();
+        $this->googleDriveAuthMode = $drive->getAuthMode();
+        $this->googleDriveFolderId = $drive->getFolderId();
+        $this->googleDriveFolderName = (string) \App\Models\Setting::get('google_drive_folder_name', '');
+        $this->googleDriveClientId = (string) \App\Models\Setting::get('google_drive_client_id', '');
+        $this->googleDriveClientSecret = (string) \App\Models\Setting::get('google_drive_client_secret', '');
+        $this->googleDriveRefreshToken = (string) \App\Models\Setting::get('google_drive_refresh_token', '');
+        $this->googleDriveEmail = (string) \App\Models\Setting::get('google_drive_email', '');
+
+        if (session('gdrive_success')) {
+            $this->testDriveResult = ['status' => 'success', 'message' => session('gdrive_success')];
+        } elseif (session('gdrive_error')) {
+            $this->testDriveResult = ['status' => 'error', 'message' => session('gdrive_error')];
+        }
+
+        if (request()->query('tab') === 'backup' && $drive->isConnected()) {
+            $this->loadCloudBackups(quiet: true);
+        }
 
         $this->githubRepo = \App\Models\Setting::where('key', 'github_repo')->value('value') ?? 'Agung-laksono/final';
         $this->githubBranch = \App\Models\Setting::where('key', 'github_branch')->value('value') ?? 'main';
@@ -103,7 +125,9 @@ new class extends Component {
             'schedule' => $this->autoBackupSchedule,
             'time' => $this->autoBackupTime,
             'retention' => $this->autoBackupRetention,
+            'auto_clean_drive' => $this->autoCleanDrive,
             'gdrive_enabled' => $this->googleDriveEnabled,
+            'gdrive_auth_mode' => $this->googleDriveAuthMode,
             'gdrive_folder' => $this->googleDriveFolderId,
             'gdrive_client_id' => $this->googleDriveClientId,
             'gdrive_client_secret' => $this->googleDriveClientSecret,
@@ -138,7 +162,9 @@ new class extends Component {
                $this->autoBackupSchedule !== $this->originalBackupSettings['schedule'] ||
                $this->autoBackupTime !== $this->originalBackupSettings['time'] ||
                $this->autoBackupRetention != $this->originalBackupSettings['retention'] ||
+               $this->autoCleanDrive !== ($this->originalBackupSettings['auto_clean_drive'] ?? false) ||
                $this->googleDriveEnabled !== $this->originalBackupSettings['gdrive_enabled'] ||
+               $this->googleDriveAuthMode !== ($this->originalBackupSettings['gdrive_auth_mode'] ?? 'oauth') ||
                $this->googleDriveFolderId !== $this->originalBackupSettings['gdrive_folder'] ||
                $this->googleDriveClientId !== $this->originalBackupSettings['gdrive_client_id'] ||
                $this->googleDriveClientSecret !== $this->originalBackupSettings['gdrive_client_secret'] ||
@@ -158,25 +184,30 @@ new class extends Component {
         \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_schedule'], ['value' => $this->autoBackupSchedule]);
         \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_time'], ['value' => $this->autoBackupTime]);
         \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_retention'], ['value' => $this->autoBackupRetention]);
-        
+        \App\Models\Setting::updateOrCreate(['key' => 'backup_auto_clean_drive'], ['value' => $this->autoCleanDrive ? 'true' : 'false']);
+
         \App\Models\Setting::updateOrCreate(['key' => 'google_drive_enabled'], ['value' => $this->googleDriveEnabled ? 'true' : 'false']);
-        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_folder'], ['value' => $this->googleDriveFolderId]);
-        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_id'], ['value' => $this->googleDriveClientId]);
-        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_secret'], ['value' => $this->googleDriveClientSecret]);
-        
+        \App\Models\Setting::updateOrCreate(['key' => 'backup_google_drive_enabled'], ['value' => $this->googleDriveEnabled ? 'true' : 'false']);
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $this->googleDriveAuthMode]);
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_folder'], ['value' => trim((string) $this->googleDriveFolderId)]);
+        \App\Models\Setting::updateOrCreate(['key' => 'backup_google_drive_folder'], ['value' => trim((string) $this->googleDriveFolderId)]);
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_id'], ['value' => trim((string) $this->googleDriveClientId)]);
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_secret'], ['value' => trim((string) $this->googleDriveClientSecret)]);
+
         \App\Models\Setting::updateOrCreate(['key' => 'github_repo'], ['value' => $this->githubRepo]);
         \App\Models\Setting::updateOrCreate(['key' => 'github_branch'], ['value' => $this->githubBranch]);
         \App\Models\Setting::updateOrCreate(['key' => 'system_public_path'], ['value' => trim((string) $this->systemPublicPath)]);
 
-        // Perbarui config dinamis
-        \Illuminate\Support\Facades\Config::set('filesystems.disks.google.folder', $this->googleDriveFolderId);
+        app(\App\Services\GoogleDriveService::class)->refreshFilesystemDisk(trim((string) $this->googleDriveFolderId));
 
         $this->originalBackupSettings = [
             'enabled' => $this->autoBackupEnabled,
             'schedule' => $this->autoBackupSchedule,
             'time' => $this->autoBackupTime,
             'retention' => $this->autoBackupRetention,
+            'auto_clean_drive' => $this->autoCleanDrive,
             'gdrive_enabled' => $this->googleDriveEnabled,
+            'gdrive_auth_mode' => $this->googleDriveAuthMode,
             'gdrive_folder' => $this->googleDriveFolderId,
             'gdrive_client_id' => $this->googleDriveClientId,
             'gdrive_client_secret' => $this->googleDriveClientSecret,
@@ -461,174 +492,198 @@ new class extends Component {
         $this->validate([
             'uploadedJsonFile' => 'required|file|max:1024',
         ]);
-        
-        $this->uploadedJsonFile->storeAs('', 'google-drive-credentials.json', 'local');
+
+        $this->uploadedJsonFile->storeAs('', \App\Services\GoogleDriveService::CREDENTIALS_FILENAME, 'local');
+        $this->googleDriveAuthMode = \App\Services\GoogleDriveService::MODE_SERVICE_ACCOUNT;
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $this->googleDriveAuthMode]);
         $this->reset('uploadedJsonFile');
-        \Flux::toast('File JSON Kredensial berhasil diunggah.', variant: 'success');
+        \Flux::toast('File JSON Service Account berhasil diunggah.', variant: 'success');
+    }
+
+    public function setGoogleDriveAuthMode(string $mode): void
+    {
+        if (! in_array($mode, [\App\Services\GoogleDriveService::MODE_OAUTH, \App\Services\GoogleDriveService::MODE_SERVICE_ACCOUNT], true)) {
+            return;
+        }
+
+        $this->googleDriveAuthMode = $mode;
+        $this->testDriveResult = null;
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $mode]);
+    }
+
+    public function saveAndConnectGoogleDrive()
+    {
+        $drive = app(\App\Services\GoogleDriveService::class);
+        $clientId = trim((string) $this->googleDriveClientId) !== '' ? trim((string) $this->googleDriveClientId) : $drive->getClientId();
+        $clientSecret = trim((string) $this->googleDriveClientSecret) !== '' ? trim((string) $this->googleDriveClientSecret) : $drive->getClientSecret();
+
+        if ($clientId === '' || $clientSecret === '') {
+            $this->testDriveResult = [
+                'status' => 'error',
+                'message' => 'Client ID dan Client Secret Google OAuth harus diisi terlebih dahulu.',
+            ];
+            return;
+        }
+
+        $this->googleDriveAuthMode = \App\Services\GoogleDriveService::MODE_OAUTH;
+        $this->googleDriveEnabled = true;
+
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $this->googleDriveAuthMode]);
+        \App\Models\Setting::updateOrCreate(['key' => 'google_drive_enabled'], ['value' => 'true']);
+        \App\Models\Setting::updateOrCreate(['key' => 'backup_google_drive_enabled'], ['value' => 'true']);
+
+        if (trim((string) $this->googleDriveClientId) !== '') {
+            \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_id'], ['value' => trim((string) $this->googleDriveClientId)]);
+        }
+        if (trim((string) $this->googleDriveClientSecret) !== '') {
+            \App\Models\Setting::updateOrCreate(['key' => 'google_drive_client_secret'], ['value' => trim((string) $this->googleDriveClientSecret)]);
+        }
+
+        return redirect()->route('settings.google-drive.connect');
+    }
+
+    public function disconnectGoogleDrive(): void
+    {
+        app(\App\Services\GoogleDriveService::class)->disconnect();
+        $this->googleDriveRefreshToken = '';
+        $this->googleDriveEmail = '';
+        $this->googleDriveEnabled = false;
+        $this->cloudBackups = [];
+        $this->testDriveResult = null;
+        $this->originalBackupSettings['gdrive_enabled'] = false;
+        $this->originalBackupSettings['gdrive_refresh_token'] = '';
+
+        \Flux::toast('Koneksi akun Google Drive diputuskan.', variant: 'warning');
+    }
+
+    public function createDriveBackupFolder(): void
+    {
+        try {
+            $folder = app(\App\Services\GoogleDriveService::class)->ensureBackupFolder(
+                trim((string) $this->newDriveFolderName) !== '' ? trim((string) $this->newDriveFolderName) : null,
+                forceCreate: true
+            );
+            $this->googleDriveFolderId = $folder['id'];
+            $this->googleDriveFolderName = $folder['name'];
+            $this->originalBackupSettings['gdrive_folder'] = $folder['id'];
+            $this->newDriveFolderName = '';
+            $this->loadCloudBackups(quiet: true);
+            \Flux::toast("Folder \"{$folder['name']}\" berhasil dibuat di Google Drive!", variant: 'success');
+        } catch (\Throwable $e) {
+            \Flux::toast('Gagal membuat folder Google Drive: ' . $e->getMessage(), variant: 'danger');
+        }
+    }
+
+    public function loadCloudBackups(bool $quiet = false): void
+    {
+        try {
+            $this->cloudBackups = app(\App\Services\GoogleDriveService::class)->listBackups();
+            if (! $quiet) {
+                \Flux::toast('Daftar backup Google Drive diperbarui.', variant: 'success');
+            }
+        } catch (\Throwable $e) {
+            $this->cloudBackups = [];
+            if (! $quiet) {
+                \Flux::toast('Gagal memuat daftar Google Drive: ' . $e->getMessage(), variant: 'danger');
+            }
+        }
+    }
+
+    public function downloadFromDrive(string $fileId, string $fileName, bool $andRestore = false)
+    {
+        try {
+            $safeName = basename($fileName);
+            if ($safeName === '') {
+                throw new \RuntimeException('Nama file tidak valid.');
+            }
+
+            if (! Storage::disk('local')->exists('backups')) {
+                Storage::disk('local')->makeDirectory('backups');
+            }
+
+            $targetPath = Storage::disk('local')->path('backups/' . $safeName);
+            app(\App\Services\GoogleDriveService::class)->downloadBackup($fileId, $targetPath);
+            $this->loadBackups();
+
+            if ($andRestore) {
+                app(\App\Services\BackupService::class)->restoreFromLocal($safeName);
+                \Flux::toast('Backup dari Google Drive berhasil diunduh & di-restore!', variant: 'success');
+                return redirect()->route('settings.system', ['tab' => 'backup']);
+            }
+
+            \Flux::toast("File \"{$safeName}\" berhasil diunduh ke daftar backup server.", variant: 'success');
+        } catch (\Throwable $e) {
+            \Flux::toast('Gagal mengunduh dari Google Drive: ' . $e->getMessage(), variant: 'danger');
+        }
+    }
+
+    public function deleteFromDrive(string $fileId): void
+    {
+        try {
+            app(\App\Services\GoogleDriveService::class)->deleteFile($fileId);
+            $this->loadCloudBackups(quiet: true);
+            \Flux::toast('File backup di Google Drive dihapus.', variant: 'success');
+        } catch (\Throwable $e) {
+            \Flux::toast('Gagal menghapus file di Google Drive: ' . $e->getMessage(), variant: 'danger');
+        }
     }
 
     public function testGoogleDrive() {
         $this->testDriveResult = null;
         try {
-            if (!Storage::disk('local')->exists('google-drive-credentials.json')) {
-                $this->testDriveResult = ['status' => 'error', 'message' => 'File Kredensial JSON belum diunggah!'];
-                return;
+            \App\Models\Setting::updateOrCreate(['key' => 'google_drive_auth_mode'], ['value' => $this->googleDriveAuthMode]);
+            \App\Models\Setting::updateOrCreate(['key' => 'google_drive_folder'], ['value' => trim((string) $this->googleDriveFolderId)]);
+            \App\Models\Setting::updateOrCreate(['key' => 'backup_google_drive_folder'], ['value' => trim((string) $this->googleDriveFolderId)]);
+
+            $drive = app(\App\Services\GoogleDriveService::class);
+            $result = $drive->testConnection();
+            $this->testDriveResult = $result;
+
+            if (($result['status'] ?? '') === 'success') {
+                $this->googleDriveFolderId = $result['folder_id'] ?? $this->googleDriveFolderId;
+                $this->googleDriveFolderName = $result['folder_name'] ?? $this->googleDriveFolderName;
+                $this->originalBackupSettings['gdrive_folder'] = $this->googleDriveFolderId;
+                $this->loadCloudBackups(quiet: true);
             }
-            if (empty($this->googleDriveFolderId)) {
-                $this->testDriveResult = ['status' => 'error', 'message' => 'Folder ID harus diisi!'];
-                return;
-            }
-            
-            \Illuminate\Support\Facades\Config::set('filesystems.disks.google.folder', $this->googleDriveFolderId);
-            app('filesystem')->forgetDisk('google');
-            
-            // Coba tulis file dummy
-            Storage::disk('google')->put('test-koneksi.txt', 'Ini file uji coba dari sistem aplikasi Anda pada ' . now()->format('Y-m-d H:i:s'));
-            
-            $this->testDriveResult = ['status' => 'success', 'message' => 'Koneksi Google Drive BERHASIL! File test dibuat di Drive Anda.'];
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             $this->testDriveResult = ['status' => 'error', 'message' => 'Koneksi GAGAL: ' . $e->getMessage()];
         }
     }
 
     public function loadBackups() {
-        if (!Storage::disk('local')->exists('backups')) {
-            Storage::disk('local')->makeDirectory('backups');
-        }
-        
-        $files = Storage::disk('local')->files('backups');
-        $this->backups = collect($files)
-            ->filter(fn($file) => str_ends_with($file, '.zip') || str_ends_with($file, '.sqlite'))
-            ->map(function($file) {
-                return [
-                    'name' => basename($file),
-                    'path' => $file,
-                    'size' => round(Storage::disk('local')->size($file) / 1024 / 1024, 2) . ' MB',
-                    'date' => Carbon::createFromTimestamp(Storage::disk('local')->lastModified($file))->format('Y-m-d H:i:s')
-                ];
-            })
-            ->sortByDesc('date')
-            ->values()
-            ->toArray();
+        $this->backups = app(\App\Services\BackupService::class)->listLocalBackups();
     }
 
     public function createBackup() {
-        $appNameStr = \App\Models\Setting::where('key', 'pwa_name')->value('value') ?? 'Aplikasi';
-        $safeAppName = \Illuminate\Support\Str::slug($appNameStr);
-        
-        if (!class_exists('ZipArchive')) {
-            // Fallback to SQLite only if ZipArchive is missing
-            $dbPath = database_path('database.sqlite');
-            $backupName = 'backups/' . $safeAppName . '-backup-' . now()->format('Y-m-d_H-i-s') . '.sqlite';
-            
-            if (file_exists($dbPath)) {
-                Storage::disk('local')->put($backupName, file_get_contents($dbPath));
-                \Flux::toast('Ekstensi ZipArchive PHP tidak aktif! Hanya Database yang diamankan, tanpa gambar.', variant: 'warning');
-                $this->loadBackups();
+        try {
+            $result = app(\App\Services\BackupService::class)->createBackup(uploadToDrive: true);
+
+            if (! empty($result['warning'])) {
+                \Flux::toast($result['warning'], variant: 'warning');
             } else {
-                \Flux::toast('File database utama tidak ditemukan!', variant: 'danger');
-            }
-            return;
-        }
-
-        $backupName = 'backups/' . $safeAppName . '-backup-' . now()->format('Y-m-d_H-i-s') . '.zip';
-        $backupPath = Storage::disk('local')->path($backupName);
-        
-        $zip = new \ZipArchive();
-        if ($zip->open($backupPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === TRUE) {
-            
-            // Add ALL Database Files (.sqlite) dynamically from database/ directory
-            $sqliteFiles = File::files(database_path());
-            foreach ($sqliteFiles as $file) {
-                if ($file->getExtension() === 'sqlite') {
-                    $zip->addFile($file->getPathname(), $file->getFilename());
-                }
+                \Flux::toast('Backup total (Database & Gambar) berhasil dibuat.', variant: 'success');
             }
 
-            // Add Public Storage Images
-            $publicStoragePath = storage_path('app/public');
-            if (is_dir($publicStoragePath)) {
-                $files = new \RecursiveIteratorIterator(
-                    new \RecursiveDirectoryIterator($publicStoragePath),
-                    \RecursiveIteratorIterator::LEAVES_ONLY
-                );
-
-                foreach ($files as $name => $file) {
-                    if (!$file->isDir()) {
-                        $filePath = $file->getRealPath();
-                        $relativePath = 'public/' . substr($filePath, strlen($publicStoragePath) + 1);
-                        $zip->addFile($filePath, str_replace('\\', '/', $relativePath));
-                    }
-                }
-            }
-            
-            $zip->close();
-            \Flux::toast('Backup total (Database & Gambar) berhasil dibuat.', variant: 'success');
-            
-            // Upload to Google Drive if enabled
-            if ($this->googleDriveEnabled && Storage::disk('local')->exists('google-drive-credentials.json')) {
-                try {
-                    \Illuminate\Support\Facades\Config::set('filesystems.disks.google.folder', $this->googleDriveFolderId);
-                    app('filesystem')->forgetDisk('google');
-                    $driveFileName = basename($backupPath);
-                    $stream = fopen($backupPath, 'r+');
-                    Storage::disk('google')->put($driveFileName, $stream);
-                    if (is_resource($stream)) {
-                        fclose($stream);
-                    }
-                    \Flux::toast('Berhasil mengunggah backup ke Google Drive!', variant: 'success');
-                } catch (\Exception $e) {
-                    \Flux::toast('Gagal upload ke Google Drive: ' . $e->getMessage(), variant: 'danger');
-                }
+            if ($result['drive_uploaded']) {
+                \Flux::toast('Berhasil mengunggah backup ke Google Drive!', variant: 'success');
+                $this->loadCloudBackups(quiet: true);
+            } elseif (! empty($result['drive_error'])) {
+                \Flux::toast('Backup lokal tersimpan, tetapi gagal upload ke Google Drive: ' . $result['drive_error'], variant: 'danger');
             }
 
             $this->loadBackups();
-        } else {
-            \Flux::toast('Gagal membuat arsip ZIP!', variant: 'danger');
+        } catch (\Throwable $e) {
+            \Flux::toast($e->getMessage(), variant: 'danger');
         }
     }
 
     public function restoreBackup($name) {
-        $backupPath = Storage::disk('local')->path('backups/' . $name);
-        
-        if (file_exists($backupPath)) {
-            // Backward compatibility for old .sqlite backups
-            if (str_ends_with($name, '.sqlite')) {
-                copy($backupPath, database_path('database.sqlite'));
-                \Flux::toast('Database berhasil direstore. Halaman dimuat ulang.', variant: 'success');
-                return redirect()->route('settings.system');
-            }
-
-            if (!class_exists('ZipArchive')) {
-                \Flux::toast('Ekstensi ZipArchive PHP tidak aktif, gagal me-restore gambar!', variant: 'danger');
-                return;
-            }
-
-            // Unzip process
-            $zip = new \ZipArchive();
-            if ($zip->open($backupPath) === TRUE) {
-                // Extract ALL database files (.sqlite) dynamically
-                for ($i = 0; $i < $zip->numFiles; $i++) {
-                    $filename = $zip->getNameIndex($i);
-                    if (str_ends_with($filename, '.sqlite')) {
-                        $zip->extractTo(database_path(), $filename);
-                    }
-                }
-                
-                // Extract images to storage/app/public
-                for ($i = 0; $i < $zip->numFiles; $i++) {
-                    $filename = $zip->getNameIndex($i);
-                    if (str_starts_with($filename, 'public/')) {
-                        $zip->extractTo(storage_path('app'), $filename);
-                    }
-                }
-                $zip->close();
-                
-                \Flux::toast('Database & Gambar berhasil direstore secara total.', variant: 'success');
-                return redirect()->route('settings.system');
-            } else {
-                \Flux::toast('Gagal membuka file backup ZIP.', variant: 'danger');
-            }
+        try {
+            app(\App\Services\BackupService::class)->restoreFromLocal((string) $name);
+            \Flux::toast('Database & Gambar berhasil direstore secara total.', variant: 'success');
+            return redirect()->route('settings.system', ['tab' => 'backup']);
+        } catch (\Throwable $e) {
+            \Flux::toast($e->getMessage(), variant: 'danger');
         }
     }
 
@@ -854,7 +909,7 @@ new class extends Component {
     heading="Sistem & Zona Bahaya"
     subheading="Kelola cadangan database (Backup) dan pembersihan data transaksi untuk keperluan reset pabrik.">
 
-        <div x-data="{ tab: 'general' }" class="space-y-6">
+        <div x-data="{ tab: @js(in_array(request()->query('tab'), ['general', 'backup', 'update', 'danger']) ? request()->query('tab') : 'general') }" class="space-y-6">
         <!-- Tab Navigation -->
         <div class="flex border-b border-zinc-200 dark:border-zinc-700 overflow-x-auto hide-scrollbar">
             <button @click="tab = 'general'" :class="tab === 'general' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-zinc-500 hover:text-zinc-700'" class="whitespace-nowrap py-3 px-4 border-b-2 font-medium text-sm transition-colors">Umum</button>
@@ -1217,6 +1272,13 @@ new class extends Component {
                     
                     <flux:input type="number" min="1" max="365" wire:model.live="autoBackupRetention" label="Simpan Selama (Hari)" />
                 </div>
+
+                <div class="mt-4 transition-opacity {{ $autoBackupEnabled ? 'opacity-100' : 'opacity-50 pointer-events-none' }}">
+                    <label class="inline-flex items-center gap-2.5 text-sm text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                        <flux:checkbox wire:model.live="autoCleanDrive" />
+                        <span>Ikut bersihkan file backup lama di Google Drive sesuai masa retensi di atas</span>
+                    </label>
+                </div>
                 
                 <div class="mt-6 flex justify-end">
                     <flux:button type="submit" :variant="$this->hasUnsavedChanges() ? 'primary' : 'outline'" icon="check" size="sm" :disabled="!$this->hasUnsavedChanges()">Simpan Jadwal</flux:button>
@@ -1266,61 +1328,170 @@ new class extends Component {
         </div>
 
         {{-- GOOGLE DRIVE SECTION --}}
+        @php
+            $driveService = app(\App\Services\GoogleDriveService::class);
+            $isDriveConnected = $driveService->isConnected($googleDriveAuthMode);
+            $hasServiceJson = $driveService->resolveServiceAccountPath() !== null;
+            $redirectUri = $driveService->getRedirectUri();
+        @endphp
         <div x-show="tab === 'backup'" x-transition.opacity.duration.300ms style="display: none;">
-        <section>
+        <section class="space-y-6">
             <form wire:submit="saveAutoBackupSettings" class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl p-6">
-                <div class="flex items-center justify-between mb-6">
+                <div class="flex items-center justify-between gap-4 mb-6">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <h3 class="text-base font-semibold text-zinc-900 dark:text-white">Upload ke Google Drive</h3>
-                            @if(Storage::disk('local')->exists('google-drive-credentials.json'))
-                                <flux:badge size="sm" variant="success" icon="check-circle">Kredensial OK</flux:badge>
+                        <div class="flex items-center flex-wrap gap-2">
+                            <h3 class="text-base font-semibold text-zinc-900 dark:text-white">Sinkronisasi Cloud Google Drive</h3>
+                            @if($isDriveConnected)
+                                <flux:badge size="sm" variant="success" icon="check-circle">
+                                    Terhubung{{ $googleDriveAuthMode === 'oauth' && $googleDriveEmail ? ' (' . $googleDriveEmail . ')' : '' }}
+                                </flux:badge>
                             @else
-                                <flux:badge size="sm" variant="danger" icon="exclamation-circle">Kredensial Kosong</flux:badge>
+                                <flux:badge size="sm" variant="warning" icon="exclamation-circle">Belum Terhubung</flux:badge>
                             @endif
                         </div>
-                        <p class="text-sm text-zinc-500 mt-1">Otomatis kirim salinan file backup Anda ke Google Drive sebagai penyimpanan aman di luar server.</p>
+                        <p class="text-sm text-zinc-500 mt-1">Kirim salinan backup otomatis ke Google Drive perusahaan sebagai penyimpanan aman di luar server.</p>
                     </div>
                     <flux:switch wire:model.live="googleDriveEnabled" />
                 </div>
-                
-                <div class="grid grid-cols-1 gap-6 transition-opacity {{ $googleDriveEnabled ? 'opacity-100' : 'opacity-50 pointer-events-none' }}">
-                    
-                    <div class="space-y-4 bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
-                        <div class="flex flex-col sm:flex-row gap-4 items-end">
-                            <div class="w-full">
-                                <flux:input wire:model.live="googleDriveFolderId" label="Folder ID Google Drive" placeholder="Contoh: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs" />
-                            </div>
-                            
-                            <div class="w-full sm:w-auto shrink-0 relative pb-1">
-                                <div class="text-sm font-medium mb-2 flex items-center justify-between">
-                                    File JSON Service Account
-                                </div>
-                                <label class="cursor-pointer bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-sm font-medium h-9 px-4 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors flex items-center justify-center gap-2 shadow-sm">
-                                    <flux:icon.document-text class="w-4 h-4" />
-                                    <span>{{ Storage::disk('local')->exists('google-drive-credentials.json') ? 'Ganti File JSON' : 'Unggah File JSON' }}</span>
-                                    <input type="file" wire:model.live="uploadedJsonFile" class="hidden" accept=".json" />
-                                </label>
-                                @if(Storage::disk('local')->exists('google-drive-credentials.json'))
-                                    <div class="mt-2 flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400 font-medium">
-                                        <flux:icon.check-circle class="w-3.5 h-3.5" />
-                                        <span>File JSON sudah terisi</span>
-                                    </div>
-                                @else
-                                    <div class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 font-medium">
-                                        <flux:icon.exclamation-triangle class="w-3.5 h-3.5" />
-                                        <span>Belum ada file JSON</span>
-                                    </div>
-                                @endif
-                                <div wire:loading wire:target="uploadedJsonFile" class="absolute -bottom-4 left-0 text-xs text-zinc-500">Mengunggah...</div>
-                                @error('uploadedJsonFile') <div class="absolute -bottom-4 left-0 text-xs text-red-500">{{ $message }}</div> @enderror
-                            </div>
-                        </div>
 
-                        <p class="text-xs text-zinc-500 pt-2 border-t border-zinc-200 dark:border-zinc-700">
-                            <strong>Cara setup:</strong> 1. Buat Service Account di Google Cloud Console. 2. Buat folder di Google Drive Anda. 3. Bagikan folder tersebut ke email Service Account (akses Editor). 4. Salin ID folder dari URL dan tempel di atas.
-                        </p>
+                <div class="space-y-5 transition-opacity {{ $googleDriveEnabled ? 'opacity-100' : 'opacity-60' }}">
+                    {{-- Auth Mode Selector --}}
+                    <div class="flex flex-wrap items-center gap-2 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 w-fit">
+                        <button
+                            type="button"
+                            wire:click="setGoogleDriveAuthMode('oauth')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all {{ $googleDriveAuthMode === 'oauth' ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900' }}"
+                        >
+                            Login Akun Google (OAuth 2.0 &bull; Disarankan)
+                        </button>
+                        <button
+                            type="button"
+                            wire:click="setGoogleDriveAuthMode('service_account')"
+                            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all {{ $googleDriveAuthMode === 'service_account' ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900' }}"
+                        >
+                            Mode Lanjutan (Service Account JSON)
+                        </button>
                     </div>
+
+                    @if($googleDriveAuthMode === 'oauth')
+                        {{-- OAUTH 2.0 MODE --}}
+                        @if($isDriveConnected)
+                            <div class="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 space-y-4">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="space-y-1">
+                                        <div class="text-sm font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                                            <flux:icon.check-circle class="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                                            <span>Akun Google Terhubung{{ $googleDriveEmail ? ': ' . $googleDriveEmail : '' }}</span>
+                                        </div>
+                                        <div class="text-xs text-emerald-800/80 dark:text-emerald-300/80 flex items-center flex-wrap gap-2">
+                                            <span>Folder Backup:</span>
+                                            <span class="font-semibold">{{ $googleDriveFolderName ?: ($googleDriveFolderId ?: 'Otomatis saat backup') }}</span>
+                                            @if($googleDriveFolderId)
+                                                <a href="https://drive.google.com/drive/folders/{{ $googleDriveFolderId }}" target="_blank" rel="noopener noreferrer" class="underline font-medium hover:text-emerald-950 dark:hover:text-white">
+                                                    Buka di Google Drive &rarr;
+                                                </a>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <flux:button type="button" wire:click="saveAndConnectGoogleDrive" variant="outline" size="sm">Ganti Akun</flux:button>
+                                        <flux:button type="button" wire:click="disconnectGoogleDrive" wire:confirm="Putuskan koneksi akun Google Drive?" variant="danger" size="sm">Putuskan</flux:button>
+                                    </div>
+                                </div>
+
+                                <div class="pt-3 border-t border-emerald-200/80 dark:border-emerald-800/50 flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
+                                    <div class="flex-1">
+                                        <flux:input wire:model="newDriveFolderName" label="Buat Folder Backup Baru (Opsional)" placeholder="Contoh: Backup ERP {{ config('app.name') }}" />
+                                    </div>
+                                    <flux:button type="button" wire:click="createDriveBackupFolder" variant="outline" size="sm" icon="folder-plus" class="shrink-0">Buat Folder Baru</flux:button>
+                                </div>
+                            </div>
+                        @endif
+
+                        <details class="border border-zinc-200 dark:border-zinc-700 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 p-4" {{ !$isDriveConnected ? 'open' : '' }}>
+                            <summary class="cursor-pointer text-sm font-semibold text-zinc-800 dark:text-zinc-200 flex items-center justify-between">
+                                <span>Konfigurasi Kredensial OAuth Perusahaan</span>
+                                <span class="text-xs font-normal text-zinc-500">{{ $isDriveConnected ? 'Klik untuk ubah Client ID / Secret' : 'Diisi sekali per perusahaan (tanpa edit .env)' }}</span>
+                            </summary>
+
+                            <div class="mt-4 space-y-4">
+                                <div>
+                                    <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Authorized Redirect URI (salin ke Google Cloud Console)</label>
+                                    <div class="relative">
+                                        <flux:input readonly value="{{ $redirectUri }}" class="font-mono text-xs !bg-white dark:!bg-zinc-900 pr-12" />
+                                        <div class="absolute inset-y-0 right-1 flex items-center">
+                                            <flux:button
+                                                type="button"
+                                                variant="subtle"
+                                                size="sm"
+                                                icon="clipboard-document"
+                                                class="!px-2 h-8"
+                                                onclick="navigator.clipboard.writeText(@js($redirectUri)); alert('Redirect URI disalin!')"
+                                                tooltip="Salin Redirect URI"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <flux:input wire:model.live="googleDriveClientId" label="Google OAuth Client ID" placeholder="123456789-xxxx.apps.googleusercontent.com" />
+                                    <flux:input type="password" wire:model.live="googleDriveClientSecret" label="Google OAuth Client Secret" placeholder="GOCSPX-xxxxxxxxxxxx" />
+                                </div>
+
+                                <details class="border border-zinc-200 dark:border-zinc-700 rounded-lg p-3 bg-white dark:bg-zinc-900 text-xs text-zinc-600 dark:text-zinc-400">
+                                    <summary class="cursor-pointer font-semibold text-zinc-700 dark:text-zinc-300">Panduan Setup 3 Langkah (Bisa Pakai @gmail.com Biasa)</summary>
+                                    <ol class="mt-2.5 list-decimal list-inside space-y-1.5 leading-relaxed">
+                                        <li>Buka <strong>Google Cloud Console &rarr; APIs &amp; Services &rarr; Library</strong>, aktifkan <strong>Google Drive API</strong>.</li>
+                                        <li>Masuk ke <strong>Credentials &rarr; Create Credentials &rarr; OAuth client ID</strong> (pilih tipe <strong>Web application</strong>), lalu tempel <strong>Redirect URI</strong> di atas ke kolom <em>Authorized redirect URIs</em>.</li>
+                                        <li>Masukkan <strong>Client ID</strong> &amp; <strong>Client Secret</strong> di form atas, lalu klik <strong>Simpan &amp; Hubungkan Akun Google</strong>. Folder backup akan dibuat otomatis di Drive Anda.</li>
+                                    </ol>
+                                </details>
+
+                                <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                    <flux:button type="button" wire:click="saveAndConnectGoogleDrive" variant="primary" icon="link" size="sm">
+                                        {{ $isDriveConnected ? 'Simpan & Hubungkan Ulang Akun Google' : 'Simpan & Hubungkan Akun Google' }}
+                                    </flux:button>
+                                </div>
+                            </div>
+                        </details>
+                    @else
+                        {{-- SERVICE ACCOUNT MODE (LEGACY / SHARED DRIVE) --}}
+                        <div class="space-y-4 bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700">
+                            <div class="flex flex-col sm:flex-row gap-4 items-end">
+                                <div class="w-full">
+                                    <flux:input wire:model.live="googleDriveFolderId" label="Folder ID Google Drive" placeholder="Contoh: 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs" />
+                                </div>
+
+                                <div class="w-full sm:w-auto shrink-0 relative pb-1">
+                                    <div class="text-sm font-medium mb-2 flex items-center justify-between">
+                                        File JSON Service Account
+                                    </div>
+                                    <label class="cursor-pointer bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-sm font-medium h-9 px-4 rounded-lg border border-zinc-200 dark:border-zinc-700 transition-colors flex items-center justify-center gap-2 shadow-sm">
+                                        <flux:icon.document-text class="w-4 h-4" />
+                                        <span>{{ $hasServiceJson ? 'Ganti File JSON' : 'Unggah File JSON' }}</span>
+                                        <input type="file" wire:model.live="uploadedJsonFile" class="hidden" accept=".json" />
+                                    </label>
+                                    @if($hasServiceJson)
+                                        <div class="mt-2 flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400 font-medium">
+                                            <flux:icon.check-circle class="w-3.5 h-3.5" />
+                                            <span>File JSON sudah terisi</span>
+                                        </div>
+                                    @else
+                                        <div class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                                            <flux:icon.exclamation-triangle class="w-3.5 h-3.5" />
+                                            <span>Belum ada file JSON</span>
+                                        </div>
+                                    @endif
+                                    <div wire:loading wire:target="uploadedJsonFile" class="absolute -bottom-4 left-0 text-xs text-zinc-500">Mengunggah...</div>
+                                    @error('uploadedJsonFile') <div class="absolute -bottom-4 left-0 text-xs text-red-500">{{ $message }}</div> @enderror
+                                </div>
+                            </div>
+
+                            <p class="text-xs text-zinc-500 pt-2 border-t border-zinc-200 dark:border-zinc-700">
+                                <strong>Catatan:</strong> Mode Service Account disarankan hanya untuk <strong>Google Workspace Shared Drive</strong> (akun Gmail biasa sering menolak upload Service Account karena batasan kuota).
+                            </p>
+                        </div>
+                    @endif
 
                     <div class="flex flex-col gap-3">
                         @if($testDriveResult)
@@ -1335,15 +1506,74 @@ new class extends Component {
                         @endif
 
                         <div class="flex flex-wrap items-center justify-between gap-3">
-                            <div class="flex items-center gap-2">
-                                <flux:button wire:click="testGoogleDrive" variant="outline" icon="bolt" size="sm">Test Koneksi</flux:button>
-                                <flux:button wire:click="createBackup" variant="primary" icon="document-duplicate" size="sm">Buat Backup & Unggah</flux:button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <flux:button type="button" wire:click="testGoogleDrive" variant="outline" icon="bolt" size="sm">Test Koneksi</flux:button>
+                                <flux:button type="button" wire:click="createBackup" variant="primary" icon="document-duplicate" size="sm">Buat Backup &amp; Unggah</flux:button>
                             </div>
                             <flux:button type="submit" :variant="$this->hasUnsavedChanges() ? 'primary' : 'outline'" icon="check" size="sm" :disabled="!$this->hasUnsavedChanges()">Simpan Konfigurasi</flux:button>
                         </div>
                     </div>
                 </div>
             </form>
+
+            {{-- CLOUD BACKUPS LIST --}}
+            @if($isDriveConnected)
+                <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden">
+                    <div class="px-5 py-4 border-b border-zinc-200 dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h4 class="text-sm font-semibold text-zinc-900 dark:text-white">Daftar Backup di Google Drive</h4>
+                            <p class="text-xs text-zinc-500">Unduh atau restore salinan backup yang tersimpan di Google Drive.</p>
+                        </div>
+                        <flux:button type="button" wire:click="loadCloudBackups" variant="outline" icon="arrow-path" size="sm">
+                            Segarkan Daftar Drive
+                        </flux:button>
+                    </div>
+                    <table class="w-full text-sm text-left">
+                        <thead class="bg-zinc-50 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                            <tr>
+                                <th class="px-4 py-3 font-medium">Nama File</th>
+                                <th class="px-4 py-3 font-medium">Tanggal (WIB)</th>
+                                <th class="px-4 py-3 font-medium">Ukuran</th>
+                                <th class="px-4 py-3 font-medium text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700">
+                            @forelse($cloudBackups as $driveFile)
+                                <tr wire:key="drive-file-{{ $driveFile['id'] }}" class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                                    <td class="px-4 py-3 font-mono text-xs">
+                                        @if(!empty($driveFile['web_url']))
+                                            <a href="{{ $driveFile['web_url'] }}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 dark:text-indigo-400 hover:underline">{{ $driveFile['name'] }}</a>
+                                        @else
+                                            {{ $driveFile['name'] }}
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3">{{ $driveFile['date'] }}</td>
+                                    <td class="px-4 py-3">{{ $driveFile['size'] }}</td>
+                                    <td class="px-4 py-3 text-right">
+                                        <div class="flex items-center justify-end gap-2">
+                                            <flux:button type="button" wire:click="downloadFromDrive('{{ $driveFile['id'] }}', '{{ addslashes($driveFile['name']) }}', false)" variant="subtle" size="sm" icon="arrow-down-tray">
+                                                Unduh ke Server
+                                            </flux:button>
+                                            <flux:button type="button" wire:click="downloadFromDrive('{{ $driveFile['id'] }}', '{{ addslashes($driveFile['name']) }}', true)" wire:confirm="PERINGATAN: Mengunduh dan me-restore file ini akan MENIMPA semua database dan gambar saat ini. Lanjutkan?" variant="outline" size="sm" icon="arrow-path">
+                                                Restore
+                                            </flux:button>
+                                            <flux:button type="button" wire:click="deleteFromDrive('{{ $driveFile['id'] }}')" wire:confirm="Hapus permanen file backup ini dari Google Drive?" variant="danger" size="sm" class="!px-2">
+                                                <flux:icon.trash class="w-4 h-4" />
+                                            </flux:button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4" class="px-4 py-6 text-center text-xs text-zinc-500">
+                                        Belum ada daftar file yang dimuat atau folder Google Drive masih kosong. Klik <strong>Segarkan Daftar Drive</strong> untuk memeriksa.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </section>
         </div>
 

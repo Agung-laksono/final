@@ -1,12 +1,16 @@
 <?php
 
+use App\Http\Controllers\GoogleDriveOAuthController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Volt\Volt;
 
 Route::middleware(['auth'])->group(function () {
     Route::get('settings', function () {
         if (auth()->user()->can('profile.view')) {
             return redirect()->route('profile.edit');
         }
+
         return redirect()->route('security.edit');
     })->name('settings.index');
 
@@ -22,22 +26,29 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('security.edit');
 
     Route::middleware(['can:users.view'])->group(function () {
-        \Livewire\Volt\Volt::route('settings/users', 'settings.users')->name('settings.users');
+        Volt::route('settings/users', 'settings.users')->name('settings.users');
     });
 
     Route::middleware(['role:Super Admin'])->group(function () {
-        \Livewire\Volt\Volt::route('settings/integrations', 'settings.integrations')->name('settings.integrations');
-        \Livewire\Volt\Volt::route('settings/brands', 'settings.brands')->name('settings.brands');
-        \Livewire\Volt\Volt::route('settings/pwa', 'settings.pwa')->name('settings.pwa');
-        \Livewire\Volt\Volt::route('settings/navigation', 'settings.navigation-icons')->name('settings.navigation');
-        \Livewire\Volt\Volt::route('settings/workflow', 'settings.workflow')->name('settings.workflow');
-        \Livewire\Volt\Volt::route('settings/system', 'settings.system')->name('settings.system');
-        
+        Volt::route('settings/integrations', 'settings.integrations')->name('settings.integrations');
+        Volt::route('settings/brands', 'settings.brands')->name('settings.brands');
+        Volt::route('settings/pwa', 'settings.pwa')->name('settings.pwa');
+        Volt::route('settings/navigation', 'settings.navigation-icons')->name('settings.navigation');
+        Volt::route('settings/workflow', 'settings.workflow')->name('settings.workflow');
+        Volt::route('settings/system', 'settings.system')->name('settings.system');
+
+        Route::get('settings/google-drive/connect', [GoogleDriveOAuthController::class, 'connect'])
+            ->name('settings.google-drive.connect');
+        Route::get('settings/google-drive/callback', [GoogleDriveOAuthController::class, 'callback'])
+            ->name('settings.google-drive.callback');
+
         Route::get('settings/system/download-backup/{name}', function ($name) {
-            $path = \Illuminate\Support\Facades\Storage::disk('local')->path('backups/' . $name);
-            if (!file_exists($path)) {
+            $safeName = basename((string) $name);
+            $path = Storage::disk('local')->path('backups/'.$safeName);
+            if (! file_exists($path)) {
                 abort(404, 'File backup tidak ditemukan.');
             }
+
             return response()->download($path);
         })->name('settings.backup.download');
     });

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Setting;
+use App\Services\GoogleDriveService;
 use Carbon\CarbonImmutable;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Cache;
@@ -15,7 +16,6 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
-use Masbug\Flysystem\GoogleDriveAdapter;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -39,21 +39,9 @@ class AppServiceProvider extends ServiceProvider
             app('debugbar')->disable();
         }
 
-        // Register Google Drive Storage Driver
+        // Register Google Drive Storage Driver (supports both OAuth 2.0 and Service Account JSON)
         Storage::extend('google', function ($app, $config) {
-            $client = new \Google_Client;
-
-            $credentialsPath = storage_path('app/google-drive-credentials.json');
-            if (file_exists($credentialsPath)) {
-                // Gunakan file path langsung - paling kompatibel untuk shared hosting
-                $client->setAuthConfig($credentialsPath);
-                $client->setScopes([\Google_Service_Drive::DRIVE]);
-                $client->setSubject(null);
-            }
-
-            $service = new \Google_Service_Drive($client);
-
-            $adapter = new GoogleDriveAdapter($service, $config['folder'] ?? '/', ['useHasDir' => true]);
+            $adapter = $app->make(GoogleDriveService::class)->buildAdapter($config['folder'] ?? null);
 
             return new FilesystemAdapter(
                 new Filesystem($adapter, $config),

@@ -2,10 +2,9 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Storage;
 use App\Models\Setting;
-use Carbon\Carbon;
+use App\Services\BackupService;
+use Illuminate\Console\Command;
 
 class AutoBackup extends Command
 {
@@ -26,112 +25,48 @@ class AutoBackup extends Command
     /**
      * Execute the console command.
      */
-    public function handle()
+    public function handle(BackupService $backupService): int
     {
         $this->info('Memulai proses Auto-Backup...');
 
-        // 1. Cek apakah fitur diaktifkan
-        $isEnabled = Setting::where('key', 'backup_auto_enabled')->value('value') === 'true';
-        if (!$isEnabled) {
+        if (Setting::get('backup_auto_enabled') !== 'true') {
             $this->warn('Auto-backup dimatikan via pengaturan. Membatalkan proses.');
-            return;
+
+            return self::SUCCESS;
         }
 
-        if (!Storage::disk('local')->exists('backups')) {
-            Storage::disk('local')->makeDirectory('backups');
-        }
+        try {
+            $result = $backupService->createBackup(uploadToDrive: true);
 
-        // 2. Lakukan Zipping Database + Storage (Logika Darurat)
-        if (!class_exists('ZipArchive')) {
-            // Fallback
-            $dbPath = database_path('database.sqlite');
-            $backupName = 'backups/backup-' . now()->format('Y-m-d_H-i-s') . '.sqlite';
-            if (file_exists($dbPath)) {
-                Storage::disk('local')->put($backupName, file_get_contents($dbPath));
-                $this->info('Ekstensi ZipArchive PHP tidak aktif. Backup Database (.sqlite) saja berhasil dibuat.');
+            if (! empty($result['warning'])) {
+                $this->warn($result['warning']);
             }
-        } else {
-            // Zip Process
-            $backupName = 'backups/backup-' . now()->format('Y-m-d_H-i-s') . '.zip';
-            $backupPath = Storage::disk('local')->path($backupName);
-            
-            $zip = new \ZipArchive();
-            if ($zip->open($backupPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === TRUE) {
-                // Database
-                $dbPath = database_path('database.sqlite');
-                if (file_exists($dbPath)) {
-                    $zip->addFile($dbPath, 'database.sqlite');
-                }
-                // Images
-                $publicStoragePath = storage_path('app/public');
-                if (is_dir($publicStoragePath)) {
-                    $files = new \RecursiveIteratorIterator(
-                        new \RecursiveDirectoryIterator($publicStoragePath),
-                        \RecursiveIteratorIterator::LEAVES_ONLY
-                    );
-                    foreach ($files as $name => $file) {
-                        if (!$file->isDir()) {
-                            $filePath = $file->getRealPath();
-                            $relativePath = 'public/' . substr($filePath, strlen($publicStoragePath) + 1);
-                            $zip->addFile($filePath, str_replace('\\', '/', $relativePath));
-                        }
-                    }
-                }
-                $zip->close();
-                $this->info('Backup total (Database & Gambar) berhasil dibuat: ' . $backupName);
-                
-                // --- Upload ke Google Drive ---
-                $isGoogleDriveEnabled = Setting::where('key', 'backup_google_drive_enabled')->value('value') === 'true';
-                if ($isGoogleDriveEnabled) {
-                    try {
-                        $folderId = Setting::where('key', 'backup_google_drive_folder')->value('value');
-                        if ($folderId) {
-                            \Illuminate\Support\Facades\Config::set('filesystems.disks.google.folder', $folderId);
-                        }
-                        app('filesystem')->forgetDisk('google');
-                        
-                        $this->info('Mengunggah backup ke Google Drive...');
-                        $stream = fopen($backupPath, 'r');
-                        Storage::disk('google')->put($backupName, $stream);
-                        if (is_resource($stream)) {
-                            fclose($stream);
-                        }
-                        $this->info('Upload ke Google Drive berhasil.');
-                    } catch (\Exception $e) {
-                        $this->error('Gagal upload ke Google Drive: ' . $e->getMessage());
-                        \Illuminate\Support\Facades\Log::error('Gagal upload ke Google Drive (Cron): ' . $e->getMessage());
-                    }
-                }
-                // --- End Upload ---
-            } else {
-                $this->error('Gagal membuat arsip ZIP.');
-                return;
+            $this->info('Backup berhasil dibuat: '.$result['name']);
+
+            if ($result['drive_uploaded']) {
+                $this->info('Upload ke Google Drive berhasil.');
+            } elseif (! empty($result['drive_error'])) {
+                $this->error('Gagal upload ke Google Drive: '.$result['drive_error']);
             }
+        } catch (\Throwable $e) {
+            $this->error('Gagal membuat backup: '.$e->getMessage());
+
+            return self::FAILURE;
         }
 
-        // 3. Proses Auto-Clean (Menghapus file yang melewati retensi)
-        $retentionDays = (int) (Setting::where('key', 'backup_auto_retention')->value('value') ?? 30);
-        $thresholdDate = Carbon::now()->subDays($retentionDays);
+        $retentionDays = (int) (Setting::get('backup_auto_retention', 30));
+        $cleanDrive = Setting::get('backup_auto_clean_drive', 'false') === 'true';
+        $cleaned = $backupService->cleanOldBackups($retentionDays, $cleanDrive);
 
-        $files = Storage::disk('local')->files('backups');
-        $deletedCount = 0;
-        foreach ($files as $file) {
-            // Hanya periksa format zip dan sqlite
-            if (str_ends_with($file, '.zip') || str_ends_with($file, '.sqlite')) {
-                $lastModified = Carbon::createFromTimestamp(Storage::disk('local')->lastModified($file));
-                
-                // Jika file lebih tua dari usia maksimal (retention)
-                if ($lastModified->lessThan($thresholdDate)) {
-                    Storage::disk('local')->delete($file);
-                    $deletedCount++;
-                }
-            }
+        if ($cleaned['local_deleted'] > 0) {
+            $this->info("Auto-Clean Lokal: {$cleaned['local_deleted']} file backup lama (> {$retentionDays} hari) dihapus.");
         }
-
-        if ($deletedCount > 0) {
-            $this->info("Auto-Clean: {$deletedCount} file backup lama (di atas {$retentionDays} hari) berhasil dihapus.");
+        if ($cleaned['drive_deleted'] > 0) {
+            $this->info("Auto-Clean Google Drive: {$cleaned['drive_deleted']} file backup lama (> {$retentionDays} hari) dihapus.");
         }
 
         $this->info('Proses Auto-Backup & Auto-Clean selesai.');
+
+        return self::SUCCESS;
     }
 }
