@@ -64,7 +64,7 @@ $toggleHelp = function () {
              x-show="showButton"
              @click.away="showMenu = false"
              @open-contextual-help.window="$wire.toggleHelp()"
-             class="fixed top-0 left-0 z-[9999] flex flex-col items-start">
+             class="fixed top-0 left-0 z-[9999] in-data-[layout-mode=sidebar]:lg:top-14 in-data-[layout-mode=sidebar]:lg:left-64 [[data-layout-mode=sidebar]:has([data-flux-sidebar-collapsed-desktop])_&]:lg:left-14 in-data-[layout-mode=sidebar]:lg:z-[25] transition-[left] duration-300 ease-in-out flex flex-col items-start">
             
             <!-- Main Button with Context Menu Trigger -->
             <div @contextmenu.prevent="showMenu = true" class="relative">

@@ -428,15 +428,37 @@
             </flux:sidebar.header>
 
             {{-- Daftar Menu Utama --}}
-            <flux:sidebar.nav>
+            @php
+                $primaryNavItemClass = 'h-11! px-2.5! my-0.5! rounded-xl! gap-3! text-zinc-700! dark:text-zinc-200! hover:bg-zinc-200/60! dark:hover:bg-white/[7%]! hover:text-zinc-950! dark:hover:text-white! data-current:bg-white! dark:data-current:bg-zinc-800/95! data-current:text-zinc-950! dark:data-current:text-white! data-current:border-zinc-200/90! dark:data-current:border-zinc-700/80! data-current:shadow-sm! [&_[data-content]]:text-[15px]! [&_[data-content]]:font-bold! [&_[data-content]]:tracking-[-0.01em]! in-data-flux-sidebar-collapsed-desktop:w-10! in-data-flux-sidebar-collapsed-desktop:h-10! in-data-flux-sidebar-collapsed-desktop:px-0! transition-all duration-200 hover:translate-x-0.5 in-data-flux-sidebar-collapsed-desktop:hover:translate-x-0';
+                $primaryIconBaseClass = 'flex items-center justify-center size-8 rounded-lg bg-zinc-200/75 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors duration-200 in-data-flux-sidebar-collapsed-desktop:size-7 [[data-flux-sidebar-item]:hover_&]:bg-zinc-200 dark:[[data-flux-sidebar-item]:hover_&]:bg-zinc-700 [[data-flux-sidebar-item][data-current]_&]:text-white!';
+                $primaryIconActiveColorMap = [
+                    'DASHBOARD' => '[[data-flux-sidebar-item][data-current]_&]:bg-indigo-600 [[data-flux-sidebar-item][data-current]:hover_&]:bg-indigo-600',
+                    'INVENTORY' => '[[data-flux-sidebar-item][data-current]_&]:bg-amber-500 [[data-flux-sidebar-item][data-current]:hover_&]:bg-amber-500',
+                    'PEMBELIAN' => '[[data-flux-sidebar-item][data-current]_&]:bg-sky-600 [[data-flux-sidebar-item][data-current]:hover_&]:bg-sky-600',
+                    'PRODUKSI'  => '[[data-flux-sidebar-item][data-current]_&]:bg-purple-600 [[data-flux-sidebar-item][data-current]:hover_&]:bg-purple-600',
+                    'PENJUALAN' => '[[data-flux-sidebar-item][data-current]_&]:bg-emerald-600 [[data-flux-sidebar-item][data-current]:hover_&]:bg-emerald-600',
+                    'KEUANGAN'  => '[[data-flux-sidebar-item][data-current]_&]:bg-indigo-600 [[data-flux-sidebar-item][data-current]:hover_&]:bg-indigo-600',
+                ];
+                $secondaryNavItemClass = 'h-7! px-2.5! gap-2.5! rounded-lg! text-zinc-500! dark:text-zinc-400! hover:text-zinc-800! dark:hover:text-zinc-200! [&_[data-content]]:text-xs! [&_[data-content]]:font-normal! data-current:[&_[data-content]]:font-medium! in-data-flux-sidebar-collapsed-desktop:w-10! in-data-flux-sidebar-collapsed-desktop:h-9! in-data-flux-sidebar-collapsed-desktop:px-0!';
+            @endphp
+
+            <flux:sidebar.nav class="gap-0.5">
+                <div class="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 in-data-flux-sidebar-collapsed-desktop:hidden">
+                    {{ __('Menu Utama') }}
+                </div>
+
                 {{-- Dashboard --}}
                 <flux:sidebar.item
                     :href="route('dashboard')"
                     :current="$activeSection === 'DASHBOARD'"
-                    icon="home"
                     wire:navigate
-                    class="transition-transform duration-200 hover:translate-x-1"
+                    class="{{ $primaryNavItemClass }}"
                 >
+                    <x-slot:icon>
+                        <div class="{{ $primaryIconBaseClass }} {{ $primaryIconActiveColorMap['DASHBOARD'] }}">
+                            <flux:icon icon="home" class="size-5 in-data-flux-sidebar-collapsed-desktop:size-4" />
+                        </div>
+                    </x-slot:icon>
                     {{ __('Dashboard') }}
                 </flux:sidebar.item>
 
@@ -453,17 +475,22 @@
                         :href="$mod['url']"
                         :current="$activeSection === $modKey"
                         wire:navigate
-                        class="transition-transform duration-200 hover:translate-x-1"
+                        class="{{ $primaryNavItemClass }}"
                     >
                         <x-slot:icon>
-                            <div class="relative">
-                                <flux:icon :icon="$mod['icon']" class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                                @if(!empty($mod['badge']))
-                                    <livewire:layout.sidebar-badge :type="$mod['badge']" />
-                                @endif
+                            <div class="{{ $primaryIconBaseClass }} {{ $primaryIconActiveColorMap[$modKey] ?? $primaryIconActiveColorMap['DASHBOARD'] }}">
+                                <flux:icon :icon="$mod['icon']" class="size-5 in-data-flux-sidebar-collapsed-desktop:size-4" />
                             </div>
                         </x-slot:icon>
                         {{ __($mod['label']) }}
+                        @if(!empty($mod['badge']))
+                            <x-slot:iconTrailing>
+                                <livewire:layout.sidebar-badge
+                                    :type="$mod['badge']"
+                                    positionClass="not-in-data-flux-sidebar-collapsed-desktop:static! not-in-data-flux-sidebar-collapsed-desktop:ms-auto not-in-data-flux-sidebar-collapsed-desktop:border-0! not-in-data-flux-sidebar-collapsed-desktop:h-5! not-in-data-flux-sidebar-collapsed-desktop:min-w-5! not-in-data-flux-sidebar-collapsed-desktop:px-1.5! not-in-data-flux-sidebar-collapsed-desktop:text-[10px]! in-data-flux-sidebar-collapsed-desktop:-top-1 in-data-flux-sidebar-collapsed-desktop:-right-1"
+                                />
+                            </x-slot:iconTrailing>
+                        @endif
                     </flux:sidebar.item>
                     @endif
                 @endforeach
@@ -471,123 +498,161 @@
 
             <flux:spacer />
 
-            {{-- Bottom Utilities --}}
-            <flux:sidebar.nav>
-                @if(config('modules_statuses.Workspace', true) && \Illuminate\Support\Facades\Route::has('workspaces.index'))
-                <flux:sidebar.item
-                    :href="route('workspaces.index')"
-                    :current="$activeSection === 'WORKSPACES'"
-                    icon="rectangle-group"
-                    tooltip="Boards"
-                    wire:navigate
-                >
-                    <span>{{ __('Boards') }}</span>
-                </flux:sidebar.item>
-                @endif
+            {{-- Bottom Utilities (Compact Secondary Links + Action Dock) --}}
+            <div class="pt-2 border-t border-zinc-200/80 dark:border-zinc-800 space-y-2">
+                <flux:sidebar.nav class="gap-0">
+                    <div class="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400/90 dark:text-zinc-500 in-data-flux-sidebar-collapsed-desktop:hidden">
+                        {{ __('Lainnya') }}
+                    </div>
 
-                @if(isset($mainModules['KOMUNIKASI']) && ($mainModules['KOMUNIKASI']['url'] ?? '#') !== '#')
-                <flux:sidebar.item
-                    :href="$mainModules['KOMUNIKASI']['url']"
-                    :current="$activeSection === 'KOMUNIKASI'"
-                    icon="chat-bubble-left-right"
-                    tooltip="Komunikasi"
-                    wire:navigate
-                >
-                    <span>{{ __($mainModules['KOMUNIKASI']['label']) }}</span>
-                </flux:sidebar.item>
-                @endif
+                    @if(config('modules_statuses.Workspace', true) && \Illuminate\Support\Facades\Route::has('workspaces.index'))
+                    <flux:sidebar.item
+                        :href="route('workspaces.index')"
+                        :current="$activeSection === 'WORKSPACES'"
+                        tooltip="Boards"
+                        wire:navigate
+                        class="{{ $secondaryNavItemClass }}"
+                    >
+                        <x-slot:icon>
+                            <flux:icon.rectangle-group variant="outline" class="size-3.5 in-data-flux-sidebar-collapsed-desktop:size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
+                        </x-slot:icon>
+                        <span>{{ __('Boards') }}</span>
+                    </flux:sidebar.item>
+                    @endif
 
-                @if(\Illuminate\Support\Facades\Route::has('docs.index'))
-                <flux:sidebar.item
-                    :href="route('docs.index')"
-                    :current="request()->routeIs('docs.*')"
-                    icon="book-open"
-                    tooltip="Dokumentasi Sistem"
-                    wire:navigate
-                >
-                    <span>{{ __('Dokumentasi') }}</span>
-                </flux:sidebar.item>
-                @endif
+                    @if(isset($mainModules['KOMUNIKASI']) && ($mainModules['KOMUNIKASI']['url'] ?? '#') !== '#')
+                    <flux:sidebar.item
+                        :href="$mainModules['KOMUNIKASI']['url']"
+                        :current="$activeSection === 'KOMUNIKASI'"
+                        tooltip="Komunikasi"
+                        wire:navigate
+                        class="{{ $secondaryNavItemClass }}"
+                    >
+                        <x-slot:icon>
+                            <flux:icon.chat-bubble-left-right variant="outline" class="size-3.5 in-data-flux-sidebar-collapsed-desktop:size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
+                        </x-slot:icon>
+                        <span>{{ __($mainModules['KOMUNIKASI']['label']) }}</span>
+                    </flux:sidebar.item>
+                    @endif
 
-                @can('cms.posts.view')
-                @if(\Illuminate\Support\Facades\Route::has('cms.posts.index'))
-                <flux:sidebar.item
-                    :href="route('cms.posts.index')"
-                    :current="request()->routeIs('cms.*')"
-                    icon="newspaper"
-                    tooltip="Artikel & Pengumuman"
-                    wire:navigate
-                >
-                    <span>{{ __('Pengumuman') }}</span>
-                </flux:sidebar.item>
-                @endif
-                @endcan
+                    @if(\Illuminate\Support\Facades\Route::has('docs.index'))
+                    <flux:sidebar.item
+                        :href="route('docs.index')"
+                        :current="request()->routeIs('docs.*')"
+                        tooltip="Dokumentasi Sistem"
+                        wire:navigate
+                        class="{{ $secondaryNavItemClass }}"
+                    >
+                        <x-slot:icon>
+                            <flux:icon.book-open variant="outline" class="size-3.5 in-data-flux-sidebar-collapsed-desktop:size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
+                        </x-slot:icon>
+                        <span>{{ __('Dokumentasi') }}</span>
+                    </flux:sidebar.item>
+                    @endif
 
-                <flux:sidebar.item
-                    class="cursor-pointer text-indigo-600 dark:text-indigo-400 font-medium"
-                    tooltip="Install Aplikasi"
-                    x-data="{ deferredPrompt: null, showInstall: false }"
-                    @beforeinstallprompt.window="
-                        $event.preventDefault();
-                        deferredPrompt = $event;
-                        showInstall = true;
-                    "
-                    @appinstalled.window="showInstall = false"
-                    x-show="showInstall"
-                    x-cloak
-                    x-on:click="
-                        if (deferredPrompt) {
-                            deferredPrompt.prompt();
-                            deferredPrompt.userChoice.then((choiceResult) => {
-                                if (choiceResult.outcome === 'accepted') {
-                                    showInstall = false;
+                    @can('cms.posts.view')
+                    @if(\Illuminate\Support\Facades\Route::has('cms.posts.index'))
+                    <flux:sidebar.item
+                        :href="route('cms.posts.index')"
+                        :current="request()->routeIs('cms.*')"
+                        tooltip="Artikel & Pengumuman"
+                        wire:navigate
+                        class="{{ $secondaryNavItemClass }}"
+                    >
+                        <x-slot:icon>
+                            <flux:icon.newspaper variant="outline" class="size-3.5 in-data-flux-sidebar-collapsed-desktop:size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
+                        </x-slot:icon>
+                        <span>{{ __('Pengumuman') }}</span>
+                    </flux:sidebar.item>
+                    @endif
+                    @endcan
+                </flux:sidebar.nav>
+
+                {{-- Quick Action Dock (1 baris horizontal saat expanded, vertikal saat collapsed) --}}
+                @php
+                    $dockTooltipClass = 'flex-1 flex in-data-flux-sidebar-collapsed-desktop:flex-none in-data-flux-sidebar-collapsed-desktop:w-full';
+                    $dockBtnBaseClass = 'w-full h-7.5 flex items-center justify-center rounded-lg hover:bg-white dark:hover:bg-zinc-700/80 hover:shadow-xs transition-all cursor-pointer';
+                @endphp
+                <div class="flex items-center gap-1 p-1 rounded-xl bg-zinc-100/90 dark:bg-zinc-800/60 border border-zinc-200/70 dark:border-zinc-700/60 in-data-flux-sidebar-collapsed-desktop:flex-col">
+                    <flux:tooltip
+                        position="top"
+                        class="{{ $dockTooltipClass }}"
+                        x-data="{ deferredPrompt: null, showInstall: false }"
+                        @beforeinstallprompt.window="
+                            $event.preventDefault();
+                            deferredPrompt = $event;
+                            showInstall = true;
+                        "
+                        @appinstalled.window="showInstall = false"
+                        x-show="showInstall"
+                        x-cloak
+                    >
+                        <button
+                            type="button"
+                            class="{{ $dockBtnBaseClass }} text-indigo-600 dark:text-indigo-400"
+                            x-on:click="
+                                if (deferredPrompt) {
+                                    deferredPrompt.prompt();
+                                    deferredPrompt.userChoice.then((choiceResult) => {
+                                        if (choiceResult.outcome === 'accepted') {
+                                            showInstall = false;
+                                        }
+                                        deferredPrompt = null;
+                                    });
                                 }
-                                deferredPrompt = null;
-                            });
-                        }
-                    "
-                >
-                    <x-slot:icon>
-                        <flux:icon.arrow-down-tray class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                    </x-slot:icon>
-                    <span>{{ __('Install Aplikasi') }}</span>
-                </flux:sidebar.item>
+                            "
+                            aria-label="{{ __('Install Aplikasi') }}"
+                        >
+                            <flux:icon.arrow-down-tray class="size-4" />
+                        </button>
+                        <flux:tooltip.content>{{ __('Install Aplikasi') }}</flux:tooltip.content>
+                    </flux:tooltip>
 
-                <flux:sidebar.item
-                    class="cursor-pointer"
-                    tooltip="Layar Penuh"
-                    x-data="{ isFullscreen: false }"
-                    x-on:fullscreenchange.document="isFullscreen = !!document.fullscreenElement"
-                    x-on:click="document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()"
-                >
-                    <x-slot:icon>
-                        <flux:icon.arrows-pointing-out x-show="!isFullscreen" variant="outline" class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                        <flux:icon.arrows-pointing-in x-cloak x-show="isFullscreen" variant="outline" class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                    </x-slot:icon>
-                    <span x-show="!isFullscreen">{{ __('Layar Penuh') }}</span>
-                    <span x-cloak x-show="isFullscreen">{{ __('Keluar Layar Penuh') }}</span>
-                </flux:sidebar.item>
+                    <flux:tooltip
+                        position="top"
+                        class="{{ $dockTooltipClass }}"
+                        x-data="{ isFullscreen: false }"
+                        x-on:fullscreenchange.document="isFullscreen = !!document.fullscreenElement"
+                    >
+                        <button
+                            type="button"
+                            class="{{ $dockBtnBaseClass }} text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                            x-on:click="document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()"
+                            aria-label="{{ __('Layar Penuh') }}"
+                        >
+                            <flux:icon.arrows-pointing-out x-show="!isFullscreen" variant="outline" class="size-4" />
+                            <flux:icon.arrows-pointing-in x-cloak x-show="isFullscreen" variant="outline" class="size-4" />
+                        </button>
+                        <flux:tooltip.content>
+                            <span x-show="!isFullscreen">{{ __('Layar Penuh') }}</span>
+                            <span x-cloak x-show="isFullscreen">{{ __('Keluar Layar Penuh') }}</span>
+                        </flux:tooltip.content>
+                    </flux:tooltip>
 
-                <flux:sidebar.item
-                    class="cursor-pointer"
-                    tooltip="Ganti Tema"
-                    x-on:click="
-                        let newTheme = $flux.dark ? 'light' : 'dark';
-                        if (document.startViewTransition) {
-                            document.startViewTransition(() => $flux.appearance = newTheme);
-                        } else {
-                            $flux.appearance = newTheme;
-                        }
-                    "
-                >
-                    <x-slot:icon>
-                        <flux:icon.moon x-show="!$flux.dark" variant="outline" class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                        <flux:icon.sun x-cloak x-show="$flux.dark" variant="outline" class="size-4 [[data-flux-sidebar-item]:hover_&]:text-current!" />
-                    </x-slot:icon>
-                    <span x-show="!$flux.dark">{{ __('Mode Gelap') }}</span>
-                    <span x-cloak x-show="$flux.dark">{{ __('Mode Terang') }}</span>
-                </flux:sidebar.item>
-            </flux:sidebar.nav>
+                    <flux:tooltip position="top" class="{{ $dockTooltipClass }}">
+                        <button
+                            type="button"
+                            class="{{ $dockBtnBaseClass }} text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                            x-on:click="
+                                let newTheme = $flux.dark ? 'light' : 'dark';
+                                if (document.startViewTransition) {
+                                    document.startViewTransition(() => $flux.appearance = newTheme);
+                                } else {
+                                    $flux.appearance = newTheme;
+                                }
+                            "
+                            aria-label="{{ __('Ganti Tema') }}"
+                        >
+                            <flux:icon.moon x-show="!$flux.dark" variant="outline" class="size-4" />
+                            <flux:icon.sun x-cloak x-show="$flux.dark" variant="outline" class="size-4" />
+                        </button>
+                        <flux:tooltip.content>
+                            <span x-show="!$flux.dark">{{ __('Mode Gelap') }}</span>
+                            <span x-cloak x-show="$flux.dark">{{ __('Mode Terang') }}</span>
+                        </flux:tooltip.content>
+                    </flux:tooltip>
+                </div>
+            </div>
 
             <div class="hidden lg:block">
                 <x-desktop-user-menu :name="auth()->user()->name" />
