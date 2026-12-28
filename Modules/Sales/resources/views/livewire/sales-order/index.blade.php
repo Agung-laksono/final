@@ -40,11 +40,15 @@ state([
     },
     'viewMode' => session('sales_view_mode', 'kanban'), // Default view
     'search' => '',
+    'statusFilter' => 'all',
     'sortBy' => 'created_at',
     'sortDirection' => 'desc',
     'perPage' => 10,
     'setting_version' => 0, // bumped saat setting berubah → paksa re-render
     'columnLimits' => [], // State for per-column limits
+    'selectedOrderIds' => [],
+    'showBulkForceCompleteModal' => false,
+    'bulkForceNotes' => '',
 ]);
 
 mount(function () {
@@ -150,6 +154,10 @@ $getBaseQuery = function () {
                   $q2->where('name', 'like', '%' . $this->search . '%');
               });
         });
+    }
+
+    if ($this->viewMode === 'table' && $this->statusFilter !== 'all') {
+        $query->where('sales_orders.status', $this->statusFilter);
     }
     
     if ($this->sortBy === 'customer') {
@@ -285,6 +293,82 @@ $markAsArchived = function ($orderId) {
 };
 
 // markAsCompleted closure has been moved to completed-modal.blade.php
+
+$toggleSelectAllTableOrders = function () {
+    abort_unless(auth()->user()->hasRole('Super Admin'), 403);
+
+    $eligibleIds = $this->tableOrders
+        ->getCollection()
+        ->filter(fn ($order) => ! in_array($order->status, ['completed', 'archived', 'void', 'rejected', 'cancelled', 'merged'], true))
+        ->pluck('id')
+        ->map(fn ($id) => (string) $id)
+        ->values()
+        ->all();
+
+    if (empty($eligibleIds)) {
+        return;
+    }
+
+    $current = array_map('strval', $this->selectedOrderIds);
+    $allSelected = empty(array_diff($eligibleIds, $current));
+
+    $this->selectedOrderIds = $allSelected
+        ? array_values(array_diff($current, $eligibleIds))
+        : array_values(array_unique(array_merge($current, $eligibleIds)));
+};
+
+$openBulkForceCompleteModal = function () {
+    abort_unless(auth()->user()->hasRole('Super Admin'), 403);
+    if (empty($this->selectedOrderIds)) {
+        \Flux::toast('Pilih minimal 1 pesanan terlebih dahulu.', variant: 'warning');
+        return;
+    }
+
+    $this->bulkForceNotes = '';
+    $this->showBulkForceCompleteModal = true;
+};
+
+$executeBulkForceComplete = function () {
+    abort_unless(auth()->user()->hasRole('Super Admin'), 403);
+
+    $this->validate([
+        'selectedOrderIds' => 'required|array|min:1',
+        'bulkForceNotes' => 'required|string|min:3|max:1000',
+    ], [
+        'bulkForceNotes.required' => 'Catatan alasan penutupan paksa massal wajib diisi.',
+        'bulkForceNotes.min' => 'Alasan penutupan paksa minimal 3 karakter.',
+    ]);
+
+    $ids = array_map('intval', $this->selectedOrderIds);
+    $orders = SalesOrder::whereIn('id', $ids)
+        ->whereNotIn('status', ['completed', 'archived', 'void', 'rejected', 'cancelled', 'merged'])
+        ->get();
+
+    $count = 0;
+    $closedRequests = 0;
+    $actorName = auth()->user()?->name;
+
+    foreach ($orders as $order) {
+        $cleanup = $order->completeOrder((string) $this->bulkForceNotes, true, $actorName);
+        $closedRequests += $cleanup['closed_requests'];
+        $count++;
+    }
+
+    $this->selectedOrderIds = [];
+    $this->bulkForceNotes = '';
+    $this->showBulkForceCompleteModal = false;
+
+    if ($count > 0) {
+        \Flux::toast("{$count} pesanan berhasil dipaksa selesai.", variant: 'success');
+        $this->dispatch('status-updated');
+        \App\Events\KanbanUpdated::safeDispatch('sales_order');
+        if ($closedRequests > 0) {
+            \App\Events\KanbanUpdated::safeDispatch('inventory_request');
+        }
+    } else {
+        \Flux::toast('Tidak ada pesanan yang memenuhi syarat untuk ditutup paksa.', variant: 'warning');
+    }
+};
 
 on([
     'status-updated' => function () {
@@ -666,10 +750,39 @@ on([
                 @endcan
 
         </x-table.header>
+
+        @if(auth()->user()->hasRole('Super Admin'))
+            <div class="px-2 sm:px-4 lg:px-6 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    @foreach(['all' => 'Semua Status', 'processing' => 'Diproses Gudang', 'packing' => 'Packing', 'pending_approval' => 'Menunggu ACC'] as $stKey => $stLabel)
+                        <button type="button" wire:click="$set('statusFilter', '{{ $stKey }}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors {{ $statusFilter === $stKey ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white' : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800' }}">
+                            {{ $stLabel }}
+                        </button>
+                    @endforeach
+                </div>
+
+                @if(count($selectedOrderIds) > 0)
+                    <div class="flex items-center gap-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-3 py-1.5 rounded-xl">
+                        <span class="text-xs font-bold text-amber-800 dark:text-amber-300">{{ count($selectedOrderIds) }} dipilih</span>
+                        <flux:button size="xs" variant="primary" icon="bolt" wire:click="openBulkForceCompleteModal" class="!bg-amber-600 hover:!bg-amber-700 !text-white">
+                            Paksa Selesai Massal
+                        </flux:button>
+                        <flux:button size="xs" variant="ghost" wire:click="$set('selectedOrderIds', [])">
+                            Batal
+                        </flux:button>
+                    </div>
+                @endif
+            </div>
+        @endif
             
         <x-table.wrapper>
                 <flux:table class="table-mobile-cards">
                     <flux:table.columns>
+                        @if(auth()->user()->hasRole('Super Admin'))
+                            <flux:table.column class="w-10">
+                                <input type="checkbox" wire:click="toggleSelectAllTableOrders" class="rounded border-zinc-300 dark:border-zinc-700 text-amber-600 focus:ring-amber-500 cursor-pointer" title="Pilih semua pada halaman ini" />
+                            </flux:table.column>
+                        @endif
                         <flux:table.column sortable :sorted="$this->sortBy === 'created_at'" :direction="$this->sortDirection" wire:click="sort('created_at')">
                             <div class="pl-2 sm:pl-4">No. SO & Tanggal</div>
                         </flux:table.column>
@@ -685,10 +798,18 @@ on([
                                 $isOwn = $order->created_by === auth()->id();
                                 $isManagerial = auth()->user()->hasAnyRole(['Super Admin', 'Kepala Sales', 'Manager', 'Kepala Gudang', 'Staf Gudang', 'Staf Gudang Fulfillment', 'Kepala Finance', 'Staf Finance']);
                                 $canInteract = $isOwn || $isManagerial;
+                                $isBulkEligible = ! in_array($order->status, ['completed', 'archived', 'void', 'rejected', 'cancelled', 'merged'], true);
                             @endphp
                             <flux:table.row wire:key="table-order-{{ $order->id }}" 
                                             class="{{ $canInteract ? 'hover:bg-zinc-50 dark:hover:bg-zinc-800/50 cursor-pointer' : 'opacity-65 cursor-not-allowed select-none bg-zinc-50/20 dark:bg-zinc-900/10' }} transition-colors" 
                                             @click="{{ $canInteract ? '$dispatch(\'open-detail-modal\', { orderId: '.$order->id.' })' : 'null' }}">
+                                @if(auth()->user()->hasRole('Super Admin'))
+                                    <flux:table.cell @click.stop>
+                                        @if($isBulkEligible)
+                                            <input type="checkbox" wire:model.live="selectedOrderIds" value="{{ $order->id }}" class="rounded border-zinc-300 dark:border-zinc-700 text-amber-600 focus:ring-amber-500 cursor-pointer" />
+                                        @endif
+                                    </flux:table.cell>
+                                @endif
                                 <flux:table.cell>
                                     <div class="pl-2 sm:pl-4 flex items-center gap-2">
                                         <div class="font-medium text-sm text-zinc-900 dark:text-zinc-100 whitespace-nowrap flex items-center gap-1.5">
@@ -782,6 +903,42 @@ on([
     <livewire:request.custom-bom-modal />
     <livewire:global.vendor-gallery-modal />
     <livewire:global.vendor-form-modal />
+
+    @if(auth()->user()->hasRole('Super Admin'))
+        <flux:modal wire:model="showBulkForceCompleteModal" class="md:w-[32rem]">
+            <div class="space-y-4">
+                <div>
+                    <flux:heading size="lg">Paksa Selesai Massal ({{ count($selectedOrderIds) }} Pesanan)</flux:heading>
+                    <flux:subheading>Pesanan terpilih akan langsung dipindahkan ke status Selesai tanpa melalui fulfillment/pengiriman.</flux:subheading>
+                </div>
+
+                <div class="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-xl border border-amber-200 dark:border-amber-800/60 flex gap-3">
+                    <flux:icon.bolt class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div class="text-xs text-amber-900 dark:text-amber-200">
+                        Stok fisik gudang tidak dipotong otomatis. Tiket permintaan barang yang masih <em>draft/review</em> pada SO terpilih akan ditutup otomatis, sedangkan tagihan yang belum lunas tetap tercatat di Piutang.
+                    </div>
+                </div>
+
+                <div>
+                    <flux:textarea
+                        wire:model="bulkForceNotes"
+                        label="Alasan Penutupan Paksa Massal"
+                        placeholder="Contoh: Pembersihan tumpukan order lama sebelum modul gudang diaktifkan..."
+                        rows="3"
+                        required
+                    />
+                    <flux:error name="bulkForceNotes" />
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <flux:button variant="ghost" wire:click="$set('showBulkForceCompleteModal', false)">Batal</flux:button>
+                    <flux:button variant="primary" class="!bg-amber-600 hover:!bg-amber-700 !text-white" icon="bolt" wire:click="executeBulkForceComplete" wire:loading.attr="disabled">
+                        Paksa Selesai ({{ count($selectedOrderIds) }})
+                    </flux:button>
+                </div>
+            </div>
+        </flux:modal>
+    @endif
 
     @if(session()->has('new_so_number'))
         @php 

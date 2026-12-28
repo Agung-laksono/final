@@ -2530,3 +2530,150 @@ test('gradual sales delegation keeps staff payments pending for owner validation
         ->and((float) $account->fresh()->current_balance)->toBe(1000000.0)
         ->and($so->fresh()->payment_status)->toBe('paid');
 });
+
+test('only super admin can force complete single or bulk processing sales orders and cleanup pending requests', function () {
+    $superAdmin = User::factory()->create();
+    $superAdmin->assignRole('Super Admin');
+
+    $manager = User::factory()->create();
+    $manager->assignRole('Manager');
+
+    $defaults = app(BusinessModeService::class)->ensureSoloDefaults($superAdmin->id);
+    app(BusinessModeService::class)->setMode(BusinessModeService::MODE_TEAM);
+
+    $customer = Customer::create(['name' => 'UD Rintisan Jaya']);
+    $item = Item::create([
+        'code' => 'PRD-FORCE-01',
+        'name' => 'Lemari Kaca',
+        'unit_id' => $defaults['unit_id'],
+        'type_id' => $defaults['type_id'],
+        'category_id' => $defaults['category_id'],
+        'purchase_price' => 300000,
+        'selling_price' => 750000,
+        'requires_label' => true,
+        'is_active' => true,
+        'is_approved' => true,
+    ]);
+
+    $label = ItemLabel::create([
+        'item_id' => $item->id,
+        'warehouse_id' => $defaults['warehouse_id'],
+        'label_code' => 'LBL-FORCE-01',
+        'status' => 'booked',
+    ]);
+
+    $soSingle = SalesOrder::create([
+        'so_number' => 'SO-FORCE-001',
+        'customer_id' => $customer->id,
+        'brand_id' => $defaults['brand_id'],
+        'order_date' => now()->subMonths(4)->toDateString(),
+        'status' => 'processing',
+        'payment_status' => 'unpaid',
+        'total_amount' => 750000,
+        'created_by' => $superAdmin->id,
+    ]);
+
+    $soItem = SalesOrderItem::create([
+        'sales_order_id' => $soSingle->id,
+        'item_id' => $item->id,
+        'qty' => 1,
+        'unit_price' => 750000,
+        'subtotal' => 750000,
+    ]);
+
+    \Modules\Sales\Models\SalesOrderFulfillment::create([
+        'sales_order_id' => $soSingle->id,
+        'sales_order_item_id' => $soItem->id,
+        'item_id' => $item->id,
+        'item_label_id' => $label->id,
+    ]);
+
+    $reqSingle = InventoryRequest::create([
+        'item_id' => $item->id,
+        'source_type' => 'sales',
+        'reference_number' => $soSingle->so_number,
+        'requested_qty' => 1,
+        'status' => 'draft',
+    ]);
+
+    $soBulk1 = SalesOrder::create([
+        'so_number' => 'SO-BULK-001',
+        'customer_id' => $customer->id,
+        'brand_id' => $defaults['brand_id'],
+        'order_date' => now()->subMonths(3)->toDateString(),
+        'status' => 'processing',
+        'payment_status' => 'paid',
+        'total_amount' => 500000,
+        'created_by' => $superAdmin->id,
+    ]);
+
+    $soBulk2 = SalesOrder::create([
+        'so_number' => 'SO-BULK-002',
+        'customer_id' => $customer->id,
+        'brand_id' => $defaults['brand_id'],
+        'order_date' => now()->subMonths(2)->toDateString(),
+        'status' => 'packing',
+        'payment_status' => 'partial',
+        'total_amount' => 500000,
+        'created_by' => $superAdmin->id,
+    ]);
+
+    $reqBulk = InventoryRequest::create([
+        'item_id' => $item->id,
+        'source_type' => 'sales',
+        'reference_number' => $soBulk1->so_number,
+        'requested_qty' => 2,
+        'status' => 'review',
+    ]);
+
+    // 1. Manager (non-Super Admin) tidak boleh melihat / mengakses Paksa Selesai maupun Bulk Action
+    $this->actingAs($manager);
+    Volt::test('sales-order.detail-modal')
+        ->dispatch('open-detail-modal', orderId: $soSingle->id)
+        ->assertDontSee('Paksa Selesai');
+
+    Volt::test('sales-order.completed-modal')
+        ->dispatch('open-completed-modal', orderId: $soSingle->id)
+        ->assertSet('show', false);
+
+    Volt::test('sales-order.index')
+        ->set('viewMode', 'table')
+        ->assertDontSee('Paksa Selesai Massal')
+        ->call('openBulkForceCompleteModal')
+        ->assertForbidden();
+
+    // 2. Super Admin dapat memaksa selesai 1 SO dari status processing (walau unpaid)
+    $this->actingAs($superAdmin);
+    Volt::test('sales-order.detail-modal')
+        ->dispatch('open-detail-modal', orderId: $soSingle->id)
+        ->assertSee('Paksa Selesai');
+
+    Volt::test('sales-order.completed-modal')
+        ->dispatch('open-completed-modal', orderId: $soSingle->id)
+        ->assertSet('show', true)
+        ->assertSet('isForceComplete', true)
+        ->set('notes', 'Order lama sudah dikirim offline')
+        ->call('save')
+        ->assertSet('show', false);
+
+    expect($soSingle->fresh()->status)->toBe('completed')
+        ->and($soSingle->fresh()->notes)->toContain('Paksa Selesai oleh')
+        ->and($reqSingle->fresh()->status)->toBe('archived')
+        ->and($label->fresh()->status)->toBe('in_stock');
+
+    // 3. Super Admin dapat memilih banyak SO di tampilan Tabel dan memaksa selesai massal
+    Volt::test('sales-order.index')
+        ->set('viewMode', 'table')
+        ->set('selectedOrderIds', [(string) $soBulk1->id, (string) $soBulk2->id])
+        ->call('openBulkForceCompleteModal')
+        ->assertSet('showBulkForceCompleteModal', true)
+        ->set('bulkForceNotes', 'Pembersihan order tertumpuk 4 bulan')
+        ->call('executeBulkForceComplete')
+        ->assertHasNoErrors()
+        ->assertSet('showBulkForceCompleteModal', false)
+        ->assertSet('selectedOrderIds', []);
+
+    expect($soBulk1->fresh()->status)->toBe('completed')
+        ->and($soBulk2->fresh()->status)->toBe('completed')
+        ->and($reqBulk->fresh()->status)->toBe('archived');
+});

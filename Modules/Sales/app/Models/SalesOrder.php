@@ -235,4 +235,60 @@ class SalesOrder extends Model
 
         return $hasDeficit;
     }
+
+    /**
+     * Menandai Sales Order selesai, menutup tiket permintaan barang yang menggantung,
+     * dan melepaskan label barcode yang sempat ter-booking bila ditutup secara paksa.
+     *
+     * @return array{closed_requests: int, released_labels: int}
+     */
+    public function completeOrder(string $notes = '', bool $isForce = false, ?string $actorName = null): array
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($notes, $isForce, $actorName) {
+            $trimmedNotes = trim($notes);
+            if ($isForce) {
+                $who = $actorName ?: (auth()->user()?->name ?? 'Super Admin');
+                $stamp = "[Paksa Selesai oleh {$who} - ".now()->format('d/m/Y H:i').']';
+                $line = $trimmedNotes !== '' ? "{$stamp}: {$trimmedNotes}" : $stamp;
+                $this->notes = trim((string) $this->notes) !== '' ? $this->notes."\n".$line : $line;
+            } elseif ($trimmedNotes !== '') {
+                $line = '[Catatan Penutupan]: '.$trimmedNotes;
+                $this->notes = trim((string) $this->notes) !== '' ? $this->notes."\n".$line : $line;
+            }
+
+            $this->status = 'completed';
+            $this->save();
+
+            $closedRequests = 0;
+            $pendingRequests = InventoryRequest::where('reference_number', $this->so_number)
+                ->whereIn('status', ['draft', 'review'])
+                ->get();
+
+            foreach ($pendingRequests as $req) {
+                $req->status = 'archived';
+                $reqNote = $isForce ? '[Ditutup otomatis: SO Paksa Selesai]' : '[Ditutup otomatis: SO Selesai]';
+                $req->notes = trim((string) $req->notes) !== '' ? $req->notes."\n".$reqNote : $reqNote;
+                $req->save();
+                $closedRequests++;
+            }
+
+            $releasedLabels = 0;
+            if ($isForce) {
+                $labelIds = SalesOrderFulfillment::where('sales_order_id', $this->id)
+                    ->whereNotNull('item_label_id')
+                    ->pluck('item_label_id');
+
+                if ($labelIds->isNotEmpty()) {
+                    $releasedLabels = \Modules\Inventory\Models\ItemLabel::whereIn('id', $labelIds)
+                        ->where('status', 'booked')
+                        ->update(['status' => 'in_stock']);
+                }
+            }
+
+            return [
+                'closed_requests' => $closedRequests,
+                'released_labels' => $releasedLabels,
+            ];
+        });
+    }
 }

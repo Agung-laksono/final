@@ -252,7 +252,8 @@ $executeUnmergeCurrent = function () {
     \App\Events\KanbanUpdated::safeDispatch('sales_order');
 };
 
-on(['open-detail-modal' => function ($orderId) {
+on([
+    'open-detail-modal' => function ($orderId) {
     $order = SalesOrder::find($orderId);
     if (!$order) return;
     
@@ -278,7 +279,13 @@ on(['open-detail-modal' => function ($orderId) {
     $this->restoreReverseCredit = true;
     $this->restoreVoidedSpk = true;
     $this->restoreNotes = '';
-}]);
+    },
+    'status-updated' => function () {
+        if ($this->show && $this->orderId) {
+            $this->order = SalesOrder::with(['customer', 'items.item', 'creator', 'payments.financeAccount', 'payments.verifier', 'fulfillments', 'mergedInto', 'mergedOrders.items', 'mergedOrders.payments'])->find($this->orderId);
+        }
+    },
+]);
 
 $voidOrder = function (\App\Services\VoidService $voidService) {
     abort_unless(auth()->user()->hasAnyRole(['Manager', 'Super Admin', 'Kepala Sales']), 403);
@@ -1101,6 +1108,11 @@ $getStatusBadge = function ($status) {
                                 Tandai Selesai
                             </flux:button>
                         @endif
+                    @endif
+                    @if(auth()->user()->hasRole('Super Admin') && in_array($order->status, ['draft', 'pending_approval', 'processing', 'packing', 'pending_outbound', 'ready_to_ship']))
+                        <flux:button size="sm" variant="outline" icon="bolt" wire:click="$dispatch('open-completed-modal', { orderId: {{ $order->id }} })" class="border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/30">
+                            Paksa Selesai
+                        </flux:button>
                     @endif
                     <flux:button size="sm" variant="ghost" wire:click="$set('show', false)">Tutup Modal</flux:button>
                 </div>

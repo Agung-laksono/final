@@ -9,15 +9,23 @@ state([
     'order' => null,
     'totalAmount' => 0,
     'totalPaid' => 0,
-    'notes' => ''
+    'notes' => '',
+    'isForceComplete' => false,
 ]);
 
 on(['open-completed-modal' => function ($orderId) {
-    $this->reset(['notes']);
+    $this->reset(['notes', 'isForceComplete']);
     $this->orderId = $orderId['orderId'] ?? $orderId;
     $this->order = SalesOrder::with(['payments'])->find($this->orderId);
     
     if ($this->order) {
+        $isForce = ! in_array($this->order->status, ['shipping', 'arrived'], true);
+        if ($isForce && ! auth()->user()?->hasRole('Super Admin')) {
+            \Flux::toast('Hanya Super Admin yang dapat melakukan Paksa Selesai.', variant: 'danger');
+            return;
+        }
+
+        $this->isForceComplete = $isForce;
         $this->totalAmount = (float) $this->order->total_amount;
         $this->totalPaid = (float) $this->order->payments->where('status', 'verified')->sum('amount');
         $this->show = true;
@@ -30,25 +38,39 @@ $save = function () {
     ]);
 
     if ($this->order) {
-        if ($this->totalPaid < $this->totalAmount && empty(trim($this->notes))) {
+        if ($this->isForceComplete) {
+            abort_unless(auth()->user()?->hasRole('Super Admin'), 403);
+        }
+
+        if ($this->isForceComplete && empty(trim((string) $this->notes))) {
+            \Flux::toast('Wajib mengisi catatan alasan penutupan paksa!', variant: 'danger');
+            return;
+        }
+
+        if ($this->totalPaid < $this->totalAmount && empty(trim((string) $this->notes))) {
             \Flux::toast('Wajib mengisi catatan karena pembayaran belum lunas!', variant: 'danger');
             return;
         }
 
-        if (trim($this->notes)) {
-            $this->order->notes = $this->order->notes . "\n[Catatan Penutupan]: " . $this->notes;
-        }
+        $cleanup = $this->order->completeOrder(
+            (string) $this->notes,
+            (bool) $this->isForceComplete,
+            auth()->user()?->name
+        );
 
-        $this->order->status = 'completed';
-        $this->order->save();
-
-        // Di sini bisa ditambahkan logika pengurangan stok otomatis (mutasi keluar)
-        // secara formal di inventory system.
-
-        \Flux::toast('Pesanan berhasil ditutup/selesai!', variant: 'success');
+        \Flux::toast(
+            $this->isForceComplete
+                ? 'Pesanan berhasil dipaksa selesai!'
+                : 'Pesanan berhasil ditutup/selesai!',
+            variant: 'success'
+        );
         
         $this->dispatch('status-updated');
+        $this->dispatch('refresh-sales-orders');
         \App\Events\KanbanUpdated::safeDispatch('sales_order');
+        if ($cleanup['closed_requests'] > 0) {
+            \App\Events\KanbanUpdated::safeDispatch('inventory_request');
+        }
         $this->show = false;
     }
 };
@@ -58,11 +80,25 @@ $save = function () {
 <flux:modal wire:model="show" class="md:w-[32rem]">
     @if($order)
         <div class="mb-6">
-            <flux:heading size="lg">Konfirmasi Selesai</flux:heading>
-            <flux:subheading>Tandai pesanan {{ $order->so_number }} telah selesai sepenuhnya.</flux:subheading>
+            <flux:heading size="lg">{{ $isForceComplete ? 'Paksa Selesai Pesanan (Super Admin)' : 'Konfirmasi Selesai' }}</flux:heading>
+            <flux:subheading>
+                {{ $isForceComplete
+                    ? "Tutup paksa pesanan {$order->so_number} menjadi Selesai tanpa menunggu fulfillment/pengiriman."
+                    : "Tandai pesanan {$order->so_number} telah selesai sepenuhnya." }}
+            </flux:subheading>
         </div>
 
         <div class="space-y-5">
+            @if($isForceComplete)
+                <div class="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-xl border border-amber-200 dark:border-amber-800/60 flex gap-3">
+                    <flux:icon.bolt class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div class="text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                        <strong>Mode Paksa Selesai:</strong>
+                        <p>Status SO akan langsung berubah ke <strong>Selesai</strong>. Stok fisik gudang tidak dipotong otomatis, tiket permintaan barang yang menggantung akan ditutup, dan tagihan yang belum lunas tetap tercatat di Piutang.</p>
+                    </div>
+                </div>
+            @endif
+
             {{-- Status Pembayaran Panel --}}
             <div class="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-4 border border-zinc-200 dark:border-zinc-700">
                 <div class="flex justify-between items-center mb-2">
@@ -111,8 +147,8 @@ $save = function () {
 
         <div class="mt-8 flex justify-end gap-3">
             <flux:button variant="ghost" wire:click="$set('show', false)"> Batal </flux:button>
-            <flux:button variant="primary" class="bg-indigo-600 hover:bg-indigo-700 text-white border-none" wire:click="save" wire:loading.attr="disabled" wire:target="save">
-                <span wire:loading.remove wire:target="save">Selesaikan Pesanan</span>
+            <flux:button variant="primary" class="{{ $isForceComplete ? '!bg-amber-600 hover:!bg-amber-700' : 'bg-indigo-600 hover:bg-indigo-700' }} text-white border-none" wire:click="save" wire:loading.attr="disabled" wire:target="save">
+                <span wire:loading.remove wire:target="save">{{ $isForceComplete ? 'Paksa Selesai Sekarang' : 'Selesaikan Pesanan' }}</span>
                 <span wire:loading wire:target="save">Menyimpan...</span>
             </flux:button>
         </div>
