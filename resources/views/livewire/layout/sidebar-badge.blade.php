@@ -1,7 +1,7 @@
 <?php
 use function Livewire\Volt\{state, mount, on};
 
-state(['type' => '', 'count' => 0, 'colorClass' => 'bg-rose-500', 'positionClass' => '-left-2 -top-1.5']);
+state(['type' => '', 'count' => 0, 'colorClass' => 'bg-rose-500', 'positionClass' => '-left-2 -top-1.5', 'inline' => false]);
 
 $fetchCount = function () {
     switch ($this->type) {
@@ -184,9 +184,10 @@ $fetchCount = function () {
     }
 };
 
-mount(function ($type, $positionClass = '-left-2 -top-1.5') {
+mount(function ($type, $positionClass = '-left-2 -top-1.5', $inline = false) {
     $this->type = $type;
     $this->positionClass = $positionClass;
+    $this->inline = (bool) $inline;
     $this->fetchCount();
 });
 
@@ -207,8 +208,14 @@ on([
 ?>
 <div style="display: contents;">
     @if($count > 0)
-        <span class="absolute {{ $positionClass }} flex h-[18px] min-w-[18px] items-center justify-center rounded-full {{ $colorClass ?? 'bg-rose-500' }} border-[2px] border-zinc-50 dark:border-zinc-900 text-[9px] font-extrabold text-white shadow-sm pointer-events-none z-10 leading-none px-1">
-            {{ $count > 99 ? '99+' : $count }}
-        </span>
+        @if($inline)
+            <span class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full {{ $colorClass ?? 'bg-rose-500' }} text-[9px] font-extrabold text-white shadow-sm pointer-events-none leading-none px-1.5 shrink-0">
+                {{ $count > 99 ? '99+' : $count }}
+            </span>
+        @else
+            <span class="absolute {{ $positionClass }} flex h-[18px] min-w-[18px] items-center justify-center rounded-full {{ $colorClass ?? 'bg-rose-500' }} border-[2px] border-zinc-50 dark:border-zinc-900 text-[9px] font-extrabold text-white shadow-sm pointer-events-none z-10 leading-none px-1">
+                {{ $count > 99 ? '99+' : $count }}
+            </span>
+        @endif
     @endif
 </div>

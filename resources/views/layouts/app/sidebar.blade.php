@@ -663,37 +663,12 @@
         <flux:header sticky class="max-lg:hidden! border-b border-zinc-200/80 dark:border-zinc-700/80 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md z-30 px-3 sm:px-5 h-14">
             <div
                 id="header-submenu-wrapper"
-                class="flex items-center w-full min-w-0 gap-1.5"
+                class="flex items-center w-full min-w-0 gap-2"
                 x-data="{
-                    canScrollLeft: false,
-                    canScrollRight: false,
-                    updateScrollButtons() {
-                        const nav = this.$refs.submenuNav;
-                        if (!nav) {
-                            this.canScrollLeft = false;
-                            this.canScrollRight = false;
-                            return;
-                        }
-                        this.canScrollLeft = nav.scrollLeft > 4;
-                        this.canScrollRight = (nav.scrollWidth - nav.clientWidth - nav.scrollLeft) > 4;
-                    },
-                    scrollSubmenu(dir) {
-                        const nav = this.$refs.submenuNav;
-                        if (!nav) return;
-                        nav.scrollBy({ left: dir * 180, behavior: 'smooth' });
-                    },
-                    scrollActiveIntoView() {
-                        const nav = this.$refs.submenuNav;
-                        if (!nav) return;
-                        const activeEl = nav.querySelector('[data-active-submenu]');
-                        if (activeEl) {
-                            activeEl.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' });
-                        }
-                        this.updateScrollButtons();
-                    },
                     syncHeaderMetrics() {
                         const wrapperEl = this.$el;
                         const badgeEl = this.$refs.moduleBadge;
+                        const activeEl = this.$refs.activeSubmenuLabel;
                         const rightEl = this.$refs.rightActions;
                         if (rightEl) {
                             const rightOffset = Math.max(88, Math.ceil(window.innerWidth - rightEl.getBoundingClientRect().left + 10));
@@ -702,38 +677,27 @@
                         if (wrapperEl && badgeEl && rightEl) {
                             const wrapperW = wrapperEl.getBoundingClientRect().width;
                             const badgeW = badgeEl.getBoundingClientRect().width;
+                            const activeW = activeEl ? activeEl.getBoundingClientRect().width : 0;
                             const rightW = rightEl.getBoundingClientRect().width;
-                            const minSubmenuReserve = window.innerWidth >= 1280 ? 150 : 105;
-                            const maxToolbarW = Math.max(180, Math.floor(wrapperW - badgeW - rightW - minSubmenuReserve));
+                            const maxToolbarW = Math.max(220, Math.floor(wrapperW - badgeW - activeW - rightW - 28));
                             document.documentElement.style.setProperty('--header-toolbar-max-width', maxToolbarW + 'px');
                         }
                         window.updateHeaderToolbarSpace?.();
-                        this.$nextTick(() => this.updateScrollButtons());
                     }
                 }"
                 x-init="
-                    $nextTick(() => {
-                        syncHeaderMetrics();
-                        scrollActiveIntoView();
-                    });
+                    $nextTick(() => syncHeaderMetrics());
                     const ro = new ResizeObserver(() => syncHeaderMetrics());
                     ro.observe(this.$el);
                     if (this.$refs.moduleBadge) ro.observe(this.$refs.moduleBadge);
+                    if (this.$refs.activeSubmenuLabel) ro.observe(this.$refs.activeSubmenuLabel);
                     if (this.$refs.rightActions) ro.observe(this.$refs.rightActions);
-                    if (this.$refs.submenuNav) ro.observe(this.$refs.submenuNav);
                     this._hdrResizeObserver = ro;
                     this._hdrWinResize = () => syncHeaderMetrics();
                     window.addEventListener('resize', this._hdrWinResize);
                 "
-                x-on:livewire:navigated.window="$nextTick(() => { syncHeaderMetrics(); scrollActiveIntoView(); })"
+                x-on:livewire:navigated.window="$nextTick(() => syncHeaderMetrics())"
             >
-                <style>
-                    #header-submenu-nav [data-content] {
-                        display: flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                    }
-                </style>
 
                 {{-- Active Module Indicator Badge + Quick Submenu Dropdown --}}
                 <div x-ref="moduleBadge" class="flex items-center gap-2 pr-2.5 border-r border-zinc-200 dark:border-zinc-700/80 shrink-0 min-w-0">
@@ -773,9 +737,14 @@
                                                 @endif
                                                 <span class="truncate text-xs">{{ __($subItem['label']) }}</span>
                                             </div>
-                                            @if(!empty($subItem['is_current']))
-                                                <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                                            @endif
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                @if(!empty($subItem['badge']))
+                                                    <livewire:layout.sidebar-badge :type="$subItem['badge']" :inline="true" wire:key="hdr-dd-{{ $loop->index }}" />
+                                                @endif
+                                                @if(!empty($subItem['is_current']))
+                                                    <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                                @endif
+                                            </div>
                                         </div>
                                     </flux:menu.item>
                                 @endforeach
@@ -789,99 +758,21 @@
                     @endif
                 </div>
 
-                {{-- SUB-MENU HORIZONTAL NAVBAR (Overflow-safe + Sub-group Divider + Scroll Controls) --}}
-                @if(count($headerSubmenus) > 0)
-                <div class="relative flex-1 min-w-0 flex items-center">
-                    {{-- Left Scroll Button --}}
-                    <button type="button"
-                            x-show="canScrollLeft"
-                            x-cloak
-                            @click="scrollSubmenu(-1)"
-                            aria-label="Geser menu ke kiri"
-                            class="shrink-0 w-6 h-7 mr-0.5 flex items-center justify-center rounded-md bg-white/95 dark:bg-zinc-800/95 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 dark:hover:text-white shadow-xs transition-colors z-10">
-                        <flux:icon.chevron-left class="w-3.5 h-3.5" />
-                    </button>
-
-                    <div id="header-submenu-nav"
-                         x-ref="submenuNav"
-                         @scroll.passive="updateScrollButtons()"
-                         @wheel.prevent="$el.scrollLeft += ($event.deltaY !== 0 ? $event.deltaY : $event.deltaX)"
-                         class="flex-1 min-w-0 overflow-x-auto no-scrollbar py-2 px-1 scroll-smooth">
-                        <flux:navbar class="gap-1 flex-nowrap min-w-max py-0 items-center">
-                            @php $prevGroup = null; @endphp
-                            @foreach($headerSubmenus as $subItem)
-                                @php
-                                    $isActiveSub = !empty($subItem['is_current']);
-                                    $itemGroup = $subItem['sub_group'] ?? null;
-                                @endphp
-                                @if($loop->index > 0 && $itemGroup && $prevGroup !== $itemGroup)
-                                    <span class="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5 shrink-0" aria-hidden="true"></span>
-                                @endif
-                                @php $prevGroup = $itemGroup; @endphp
-
-                                @if($isActiveSub)
-                                    <flux:navbar.item
-                                        :href="$subItem['url']"
-                                        :current="true"
-                                        wire:navigate
-                                        data-active-submenu
-                                        aria-label="{{ __($subItem['label']) }}"
-                                        class="shrink-0 w-auto! h-8! px-2.5! justify-center rounded-lg! border border-sky-600! bg-sky-600! text-white! shadow-sm! dark:bg-sky-500! dark:border-sky-400! hover:bg-sky-700! dark:hover:bg-sky-400! hover:text-white! data-current:after:hidden! transition-all"
-                                    >
-                                        <span class="inline-flex items-center justify-center gap-1.5">
-                                            @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
-                                                <img src="{{ Storage::url($subItem['image_path']) }}" class="object-contain inline-block w-4 h-4 shrink-0" />
-                                            @elseif(!empty($subItem['icon']))
-                                                <flux:icon :icon="$subItem['icon']" class="inline-block size-4 shrink-0" />
-                                            @endif
-                                            <span class="text-xs font-semibold whitespace-nowrap">{{ __($subItem['label']) }}</span>
-                                        </span>
-                                        @if(!empty($subItem['badge']))
-                                            <livewire:layout.sidebar-badge :type="$subItem['badge']" positionClass="-right-1 -top-1" wire:key="hdr-sub-{{ $loop->index }}" />
-                                        @endif
-                                    </flux:navbar.item>
-                                @else
-                                    <flux:tooltip position="bottom" :content="__($subItem['label'])">
-                                        <flux:navbar.item
-                                            :href="$subItem['url']"
-                                            :current="false"
-                                            wire:navigate
-                                            aria-label="{{ __($subItem['label']) }}"
-                                            class="shrink-0 {{ $showInlineInactiveLabels ? 'w-8.5! xl:w-auto! xl:px-2.5!' : 'w-8.5! px-0!' }} h-8! justify-center rounded-lg! border border-transparent text-zinc-500 dark:text-zinc-400 hover:bg-zinc-800/5! dark:hover:bg-white/[7%]! hover:text-zinc-800! dark:hover:text-white! transition-colors"
-                                        >
-                                            <span class="inline-flex items-center justify-center gap-1.5">
-                                                @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
-                                                    <img src="{{ Storage::url($subItem['image_path']) }}" class="object-contain inline-block w-4 h-4 shrink-0" />
-                                                @elseif(!empty($subItem['icon']))
-                                                    <flux:icon :icon="$subItem['icon']" class="inline-block size-4 shrink-0" />
-                                                @endif
-                                                @if($showInlineInactiveLabels)
-                                                    <span class="hidden xl:inline text-xs font-medium whitespace-nowrap">{{ __($subItem['label']) }}</span>
-                                                @endif
-                                            </span>
-                                            @if(!empty($subItem['badge']))
-                                                <livewire:layout.sidebar-badge :type="$subItem['badge']" positionClass="-right-1 -top-1" wire:key="hdr-sub-{{ $loop->index }}" />
-                                            @endif
-                                        </flux:navbar.item>
-                                    </flux:tooltip>
-                                @endif
-                            @endforeach
-                        </flux:navbar>
+                {{-- Active Sub-menu Breadcrumb + Spacer --}}
+                @php
+                    $activeSubmenu = collect($headerSubmenus)->firstWhere('is_current', true);
+                @endphp
+                @if($activeSubmenu)
+                    <div x-ref="activeSubmenuLabel" class="flex items-center gap-1.5 text-sm font-semibold text-zinc-700 dark:text-zinc-200 min-w-0 shrink-0">
+                        @if(($activeSubmenu['icon_type'] ?? 'flux') === 'image' && !empty($activeSubmenu['image_path']))
+                            <img src="{{ Storage::url($activeSubmenu['image_path']) }}" class="object-contain w-4 h-4 shrink-0" />
+                        @elseif(!empty($activeSubmenu['icon']))
+                            <flux:icon :icon="$activeSubmenu['icon']" class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                        @endif
+                        <span class="truncate">{{ __($activeSubmenu['label']) }}</span>
                     </div>
-
-                    {{-- Right Scroll Button --}}
-                    <button type="button"
-                            x-show="canScrollRight"
-                            x-cloak
-                            @click="scrollSubmenu(1)"
-                            aria-label="Geser menu ke kanan"
-                            class="shrink-0 w-6 h-7 ml-0.5 flex items-center justify-center rounded-md bg-white/95 dark:bg-zinc-800/95 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 dark:hover:text-white shadow-xs transition-colors z-10">
-                        <flux:icon.chevron-right class="w-3.5 h-3.5" />
-                    </button>
-                </div>
-                @else
-                <div class="flex-1 min-w-0"></div>
                 @endif
+                <div class="flex-1 min-w-0"></div>
 
                 {{-- Dynamic Spacer untuk Toolbar Halaman yang Menyatu ke Header (Mode Sidebar >= 1024px) --}}
                 <div id="header-page-controls-spacer" class="shrink-0 transition-[width] duration-150" style="width: var(--page-toolbar-width, 0px);"></div>
