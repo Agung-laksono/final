@@ -21,16 +21,16 @@
     @endphp
     <body class="min-h-[100dvh] bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 antialiased selection:bg-[var(--login-accent)]/25">
         <div
-            class="min-h-[100dvh] w-full flex flex-col sm:items-center sm:justify-center sm:px-6 sm:py-8 sm:bg-zinc-100 sm:dark:bg-zinc-950 overflow-x-hidden"
+            class="min-h-[100dvh] w-full flex flex-col sm:items-center sm:justify-center sm:px-6 sm:py-8 auth-split:py-6 sm:bg-zinc-100 sm:dark:bg-zinc-950 overflow-x-hidden"
             x-data="{ heroCompact: @js($initialCompact) }"
             x-on:login-hero-mode.window="heroCompact = Boolean($event.detail?.compact)"
         >
-            {{-- Container: full-screen edge-to-edge on mobile, sleek phone-proportioned card on sm+ --}}
-            <div class="w-full sm:max-w-[420px] flex-1 sm:flex-initial flex flex-col bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900 sm:rounded-3xl sm:overflow-hidden sm:shadow-2xl sm:shadow-zinc-900/10 sm:dark:shadow-black/50 sm:border sm:border-zinc-200/80 sm:dark:border-zinc-800">
+            {{-- Container: full-screen on mobile, vertical card on portrait tablet, horizontal split card on PC & landscape tablet --}}
+            <div class="w-full sm:max-w-[420px] auth-split:max-w-[840px] flex-1 sm:flex-initial flex flex-col auth-split:flex-row auth-split:items-stretch auth-split:min-h-[min(450px,calc(100dvh-3.5rem))] bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900 sm:rounded-3xl sm:overflow-hidden sm:shadow-2xl sm:shadow-zinc-900/10 sm:dark:shadow-black/50 sm:border sm:border-zinc-200/80 sm:dark:border-zinc-800">
 
-                {{-- Top Hero Area: fills ~71dvh on Passkey screen so image sits right above Passkey CTA, glides to ~26dvh when form opens --}}
+                {{-- Hero Area: top banner on mobile/portrait, left split panel on PC & landscape tablet --}}
                 <div
-                    class="relative w-full shrink-0 overflow-hidden bg-[var(--login-accent)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    class="relative w-full auth-split:w-[45%] auth-split:self-stretch auth-split:!h-auto auth-split:!min-h-0 auth-split:!max-h-none shrink-0 overflow-hidden bg-[var(--login-accent)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     :class="heroCompact
                         ? 'h-[26dvh] min-h-[165px] max-h-[210px] sm:h-44'
                         : 'h-[71dvh] min-h-[410px] sm:h-[450px]'"
@@ -65,7 +65,7 @@
                     @endif
 
                     {{-- Subtle Brand Pill in top safe area --}}
-                    <div class="relative z-10 flex items-center gap-2.5 px-6 pt-[max(1.25rem,env(safe-area-inset-top))] sm:pt-5">
+                    <div class="relative z-10 flex items-center gap-2.5 px-6 pt-[max(1.25rem,env(safe-area-inset-top))] sm:pt-5 auth-split:px-7 auth-split:pt-6">
                         @if($pwaIcon)
                             <div class="h-9 w-9 rounded-xl bg-white/95 dark:bg-zinc-900/95 p-0.5 shadow-sm overflow-hidden shrink-0">
                                 <img src="{{ asset('storage/' . $pwaIcon) }}" alt="{{ $appName }}" class="w-full h-full object-cover rounded-[10px]">
@@ -76,22 +76,30 @@
                         </span>
                     </div>
 
-                    {{-- Organic S-Wave Cutout --}}
-                    <svg class="absolute bottom-0 left-0 w-full h-24 sm:h-20 pointer-events-none select-none block" viewBox="0 0 1440 240" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                    {{-- Organic Horizontal S-Wave Cutout (mobile & portrait tablet) --}}
+                    <svg class="auth-split:hidden absolute bottom-0 left-0 w-full h-24 sm:h-20 pointer-events-none select-none block" viewBox="0 0 1440 240" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
                         <path
                             d="M0,75 C260,-20 530,5 810,125 C1060,230 1285,230 1440,165 L1440,245 L0,245 Z"
                             class="fill-white dark:fill-zinc-950 sm:dark:fill-zinc-900"
                         />
                     </svg>
+
+                    {{-- Organic Vertical S-Wave Cutout (PC & landscape tablet) --}}
+                    <svg class="hidden auth-split:block absolute top-0 -right-px h-full w-14 pointer-events-none select-none" viewBox="0 0 120 720" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                        <path
+                            d="M48,0 C12,145 18,285 66,425 C110,550 104,648 70,720 L125,720 L125,0 Z"
+                            class="fill-white dark:fill-zinc-950 sm:dark:fill-zinc-900"
+                        />
+                    </svg>
                 </div>
 
-                {{-- Lower Form Content Area (-mt-1 eliminates any 1px sub-pixel hairline seam) --}}
-                <div class="relative z-10 -mt-1 flex-1 flex flex-col justify-between px-6 sm:px-8 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900">
-                    <div class="flex-1 flex flex-col">
+                {{-- Form Content Area (-mt-1 / auth-split:-ml-px eliminates any 1px sub-pixel hairline seam) --}}
+                <div class="relative z-10 -mt-1 auth-split:mt-0 auth-split:-ml-px flex-1 flex flex-col justify-between px-6 sm:px-8 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 auth-split:px-9 auth-split:py-7 bg-white dark:bg-zinc-950 sm:dark:bg-zinc-900">
+                    <div class="flex-1 flex flex-col auth-split:justify-center">
                         {{ $slot }}
                     </div>
 
-                    <p class="text-center text-[11px] text-zinc-400 dark:text-zinc-500 pt-3 shrink-0">
+                    <p class="text-center text-[11px] text-zinc-400 dark:text-zinc-500 pt-3 auth-split:pt-4 shrink-0">
                         &copy; {{ date('Y') }} {{ $appName }}
                     </p>
                 </div>
