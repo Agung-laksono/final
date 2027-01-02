@@ -4,6 +4,7 @@ use function Livewire\Volt\{state, layout, title, computed, rules, mount, on};
 use Modules\Finance\Models\FinanceAccount;
 use Modules\Finance\Models\FinanceTransaction;
 use Modules\Finance\Models\FinanceCategory;
+use Modules\Finance\Models\FinanceReceivable;
 use Modules\Sales\Models\SalesOrder;
 use Modules\Sales\Models\SalesPayment;
 use Modules\Purchase\Models\PurchaseOrder;
@@ -50,6 +51,13 @@ $totalAR = computed(function () {
             $paid = $so->payments->sum('amount');
             return max(0, floatval($so->total_amount ?? 0) - floatval($paid));
         });
+});
+
+// Total Piutang Lainnya (Non-SO)
+$totalOtherAR = computed(function () {
+    return FinanceReceivable::whereIn('status', ['unpaid', 'partial'])
+        ->get()
+        ->sum(fn($r) => max(0, floatval($r->amount) - floatval($r->paid_amount)));
 });
 
 // Total Hutang Pembelian (Accounts Payable - AP)
@@ -303,19 +311,22 @@ mount(function () {
             </div>
         </div>
         
-        <!-- 4. Piutang Penjualan (AR) -->
+        <!-- 4. Piutang Penjualan & Lainnya (AR) -->
         <div class="bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-900/50 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
             <div>
                 <div class="text-zinc-500 dark:text-zinc-400 text-xs font-semibold mb-1 flex items-center gap-1.5">
                     <flux:icon.arrow-down-left class="w-4 h-4 text-blue-500" />
-                    Piutang Penjualan (AR)
+                    <a href="{{ route('finance.receivables') }}" wire:navigate class="hover:underline">Piutang Penjualan (AR)</a>
                 </div>
                 <div class="text-xl font-extrabold text-blue-600 dark:text-blue-400">
                     Rp {{ number_format($this->totalAR, 0, ',', '.') }}
                 </div>
             </div>
-            <div class="text-[10px] text-zinc-400 mt-2">
-                Tagihan SO Belum Lunas
+            <div class="text-[10px] text-zinc-400 mt-2 flex items-center justify-between gap-2">
+                <span>Tagihan SO Belum Lunas</span>
+                <a href="{{ route('finance.other-receivables') }}" wire:navigate class="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
+                    +Lainnya: Rp {{ number_format($this->totalOtherAR, 0, ',', '.') }}
+                </a>
             </div>
         </div>
 

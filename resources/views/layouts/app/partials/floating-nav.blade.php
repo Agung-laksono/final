@@ -535,7 +535,7 @@
                     @endcan
                     @endif
                     
-                    @can('finance.inbox.view')
+                    @can('finance.payables.view')
                     <a href="{{ route('finance.payables') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
                             <flux:icon.credit-card class="w-4 h-4" />
@@ -543,7 +543,9 @@
                         </div>
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Hutang Pembelian</span>
                     </a>
-                    
+                    @endcan
+
+                    @canany(['finance.receivables.view', 'finance.dashboard.view', 'sales.payment.validate'])
                     <a href="{{ route('finance.receivables') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
                         <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
                             <flux:icon.currency-dollar class="w-4 h-4" />
@@ -551,7 +553,16 @@
                         </div>
                         <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Piutang Penjualan</span>
                     </a>
-                    @endcan
+                    @endcanany
+
+                    @canany(['finance.receivables.view', 'finance.dashboard.view'])
+                    <a href="{{ route('finance.other-receivables') }}" wire:navigate class="flex items-center gap-3 group transition-transform duration-300 hover:translate-x-2">
+                        <div class="flex items-center justify-center w-10 h-10 bg-white dark:bg-zinc-800 rounded-full shadow-lg text-zinc-500 relative group-hover:bg-zinc-100 dark:group-hover:bg-zinc-700 transition-colors">
+                            <flux:icon.identification class="w-4 h-4" />
+                        </div>
+                        <span class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/80 dark:border-zinc-700/80 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-lg shadow-md text-sm font-medium group-hover:scale-105 transition-transform origin-left">Piutang Lainnya</span>
+                    </a>
+                    @endcanany
                     
                     @if(is_area_delegated('finance'))
                     @can('finance.transfers.view')

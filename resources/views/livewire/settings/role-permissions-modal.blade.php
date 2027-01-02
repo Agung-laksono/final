@@ -118,6 +118,10 @@ $getPermissionDescriptions = function () {
         'finance.payables.create' => 'Menampilkan Tombol \'+ Catat Hutang Baru\'',
         'finance.payables.update' => 'Menampilkan Tombol \'Bayar / Pelunasan Hutang\'',
         'finance.payables.delete' => 'Menampilkan Tombol \'Hapus Catatan Hutang\'',
+        'finance.receivables.view' => 'Melihat Daftar Piutang Penjualan & Piutang Lainnya',
+        'finance.receivables.create' => 'Mencatat Piutang Baru (Kasbon / Pinjaman / Klaim)',
+        'finance.receivables.update' => 'Mencatat Pelunasan / Cicilan Piutang Masuk',
+        'finance.receivables.delete' => 'Menghapus Buku (Write-off) / Membatalkan Piutang',
 
         // PRODUCTION MODULE
         'production.dashboard.view' => 'Membuka Dashboard Operasional Produksi',

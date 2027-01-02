@@ -27,6 +27,7 @@ new class extends Component {
     public $selectedSoId = null;
     public $selectedSo = null;
     public $paymentAmount = '';
+    public $paymentMethod = 'transfer';
     public $paymentDate = '';
     public $financeAccountId = '';
     public $paymentNotes = '';
@@ -67,10 +68,13 @@ new class extends Component {
             ->whereNotIn('status', ['draft']); // Hanya yang sudah rilis
             
         if ($this->search) {
-            $query->where('so_number', 'like', '%' . $this->search . '%')
-                  ->orWhereHas('customer', function($q) {
-                      $q->where('name', 'like', '%' . $this->search . '%');
-                  });
+            $term = '%' . trim((string) $this->search) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('so_number', 'like', $term)
+                    ->orWhereHas('customer', function ($q2) use ($term) {
+                        $q2->where('name', 'like', $term);
+                    });
+            });
         }
         
         $allOrders = $query->latest()->get();
@@ -111,7 +115,7 @@ new class extends Component {
             $so->setAttribute('_paid_amount', $paidAmount);
             $isPaid = $paidAmount >= $so->total_amount && $so->total_amount > 0;
 
-            if (in_array($so->status, ['cancelled', 'void'])) {
+            if (in_array($so->status, ['cancelled', 'void', 'rejected'])) {
                 $grouped['void']->push($so);
             } elseif ($so->status === 'pending_approval') {
                 $grouped['pending_approval']->push($so);
@@ -201,6 +205,7 @@ new class extends Component {
             $sisa = $so->total_amount - $paid;
             
             $this->paymentAmount = ''; // Kosongkan agar user isi sendiri sesuai SO
+            $this->paymentMethod = 'transfer';
             $this->paymentDate = date('Y-m-d');
             $this->paymentNotes = '';
             $this->financeAccountId = ''; // Harus dipilih manual
@@ -231,6 +236,7 @@ new class extends Component {
 
         $this->validate([
             'paymentAmount' => 'required|numeric|min:1|max:' . max(0, $sisa),
+            'paymentMethod' => 'required|in:transfer,cash,edc',
             'paymentDate' => 'required|date',
             'financeAccountId' => [
                 'required',
@@ -265,6 +271,7 @@ new class extends Component {
             $payment = SalesPayment::create([
                 'sales_order_id' => $this->selectedSoId,
                 'amount' => $this->paymentAmount,
+                'payment_method' => $this->paymentMethod ?: 'transfer',
                 'payment_date' => $this->paymentDate,
                 'notes' => $this->paymentNotes,
                 'finance_account_id' => $this->financeAccountId,
@@ -276,21 +283,30 @@ new class extends Component {
             ]);
 
             $financeService = app(\Modules\Finance\Services\FinanceService::class);
+            $category = \Modules\Finance\Models\FinanceCategory::where('name', 'Pendapatan Penjualan')->first();
             $financeService->recordTransaction(
                 accountId: $this->financeAccountId,
                 type: 'income',
                 amount: $this->paymentAmount,
                 date: $this->paymentDate,
-                description: 'Penerimaan Pembayaran SO: ' . $this->selectedSo->so_number . ' - ' . $this->paymentNotes,
+                description: 'Penerimaan Pembayaran SO: ' . $this->selectedSo->so_number . ($this->paymentNotes ? ' - ' . $this->paymentNotes : ''),
                 reference: $payment,
-                categoryId: null,
+                categoryId: $category?->id,
                 createdBy: auth()->id()
             );
+
+            $totalVerified = $this->selectedSo->payments()->where('status', 'verified')->sum('amount');
+            if ($totalVerified >= $this->selectedSo->total_amount) {
+                $this->selectedSo->update(['payment_status' => 'paid']);
+            } elseif ($totalVerified > 0) {
+                $this->selectedSo->update(['payment_status' => 'partial']);
+            }
 
             DB::commit();
             
             $this->selectedSo = SalesOrder::with('payments')->find($this->selectedSoId); // reload SO
             $this->paymentAmount = '';
+            $this->paymentMethod = 'transfer';
             $this->paymentDate = date('Y-m-d');
             $this->paymentNotes = '';
             $this->financeAccountId = '';
@@ -299,7 +315,8 @@ new class extends Component {
             // Tetap di modal, ganti tab lewat event browser jika diperlukan, atau tidak perlu (opsional)
             $this->dispatch('payment-saved');
             $this->dispatch('reset-cropper');
-            \App\Events\KanbanUpdated::safeDispatch('finance_payables');
+            \App\Events\KanbanUpdated::safeDispatch('sales_order');
+            \App\Events\KanbanUpdated::safeDispatch('finance_receivables');
             \Flux::toast('Pembayaran berhasil diproses dan dicatat ke buku besar!', variant: 'success');
             
         } catch (\Exception $e) {
@@ -317,7 +334,7 @@ new class extends Component {
                 \Flux::toast('Status tahan (Hold) dicabut.', variant: 'success');
             } else {
                 $so->status = 'hold';
-                \Flux::toast('Purchase Order ditandai Bermasalah (Hold).', variant: 'warning');
+                \Flux::toast('Sales Order ditandai Bermasalah (Hold).', variant: 'warning');
             }
             $so->save();
         }
@@ -398,7 +415,7 @@ new class extends Component {
 ?>
 
 <div>
-<x-kanban.board class="bg-pattern-finance" title="Piutang Usaha" componentId="finance-receivables" searchModel="search" searchPlaceholder="Cari No PO atau customer...">
+<x-kanban.board class="bg-pattern-finance" title="Piutang Penjualan" componentId="finance-receivables" searchModel="search" searchPlaceholder="Cari No SO atau pelanggan...">
     @foreach($columns as $colKey => $column)
         @php
             $defaultCollapsed = false;
@@ -573,7 +590,7 @@ new class extends Component {
                 <flux:icon.banknotes class="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div class="flex-1">
-                <flux:heading size="lg" class="text-base sm:text-lg leading-tight sm:leading-normal">Pembayaran PO <strong>{{ $selectedSo->so_number }}</strong></flux:heading>
+                <flux:heading size="lg" class="text-base sm:text-lg leading-tight sm:leading-normal">Pembayaran SO <strong>{{ $selectedSo->so_number }}</strong></flux:heading>
                 <div class="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-3 sm:gap-4">
                     <flux:subheading class="!mt-0 text-xs sm:text-sm">
                         Tagihan: <strong>Rp {{ number_format($selectedSo->total_amount, 0, ',', '.') }}</strong>
@@ -632,14 +649,10 @@ new class extends Component {
                             <flux:error name="paymentAmount" />
                         </div>
                         <div>
-                            <flux:select wire:model.live="financeAccountId" label="Rekening Sumber (Pencairan)" placeholder="Pilih rekening kas/bank..." required>
+                            <flux:select wire:model.live="financeAccountId" label="Rekening Tujuan (Penerimaan)" placeholder="Pilih rekening kas/bank..." required>
                                 @foreach($accounts as $acc)
-                                    @php
-                                        $amountToPay = !empty($paymentAmount) ? (float) $paymentAmount : $sisa;
-                                        $isDisabled = $acc->current_balance < $amountToPay;
-                                    @endphp
-                                    <option value="{{ $acc->id }}" {{ $isDisabled ? 'disabled' : '' }} class="{{ $isDisabled ? 'text-zinc-400' : '' }}">
-                                        {{ $acc->name }} â€¢ Rp {{ number_format($acc->current_balance, 0, ',', '.') }}{{ $isDisabled ? ' (Tidak Cukup)' : '' }}
+                                    <option value="{{ $acc->id }}">
+                                        {{ $acc->name }} • Rp {{ number_format($acc->current_balance, 0, ',', '.') }}
                                     </option>
                                 @endforeach
                             </flux:select>
@@ -647,9 +660,14 @@ new class extends Component {
                         </div>
                     </div>
                     
-                    <!-- Baris 2: Tanggal/Catatan dan Gambar -->
+                    <!-- Baris 2: Metode, Tanggal/Catatan dan Gambar -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div class="space-y-4">
+                            <flux:select wire:model="paymentMethod" label="Metode Pembayaran" required>
+                                <flux:select.option value="transfer">Transfer Bank</flux:select.option>
+                                <flux:select.option value="cash">Tunai / Cash</flux:select.option>
+                                <flux:select.option value="edc">EDC / QRIS</flux:select.option>
+                            </flux:select>
                             <flux:input type="date" wire:model="paymentDate" label="Tanggal" required />
                             <div>
                                 <flux:textarea wire:model="paymentNotes" label="Catatan Jurnal / Referensi" placeholder="Keterangan tambahan..." />
@@ -661,7 +679,7 @@ new class extends Component {
                             </div>
                         </div>
                         <div>
-                            <flux:label class="mb-1 sm:mb-2 text-sm">Bukti Transfer / Kasbon <span class="text-red-500">*</span></flux:label>
+                            <flux:label class="mb-1 sm:mb-2 text-sm">Bukti Transfer / Pembayaran (Opsional)</flux:label>
                             <x-image-cropper id="payment-cropper" wire:model="proof" :image="$proof && is_string($proof) && !str_starts_with($proof, 'data:image') ? $proof : null" accept="image/*" />
                             <flux:error name="proof" />
                         </div>

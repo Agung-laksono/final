@@ -346,6 +346,15 @@
                 </svg>
                 @break
 
+            {{-- Finance: Other Receivables --}}
+            @case('finance.other-receivables')
+                <svg class="relative z-10 {{ $iconSizeClass }}" viewBox="0 0 24 24" fill="none">
+                    <rect x="4" y="4.5" width="16" height="15" rx="2.4" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.75"/>
+                    <circle cx="9.5" cy="10.2" r="2" fill="currentColor" fill-opacity="0.45" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M6.8 15.8a3.2 3.2 0 0 1 5.4 0M14 9.5h3.5M14 13h3.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+                </svg>
+                @break
+
             {{-- Finance: Transfers --}}
             @case('finance.transfers')
                 <svg class="relative z-10 {{ $iconSizeClass }}" viewBox="0 0 24 24" fill="none">

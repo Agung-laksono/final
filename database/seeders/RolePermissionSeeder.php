@@ -102,6 +102,12 @@ class RolePermissionSeeder extends Seeder
             'finance.payables.create',
             'finance.payables.update',
             'finance.payables.delete',
+
+            // Piutang (Penjualan & Lainnya)
+            'finance.receivables.view',
+            'finance.receivables.create',
+            'finance.receivables.update',
+            'finance.receivables.delete',
             
             // Modul CMS (Artikel & Dokumen)
             'cms.posts.view',
@@ -347,6 +353,7 @@ class RolePermissionSeeder extends Seeder
             'finance.ledger.view', 'finance.ledger.create', 'finance.ledger.update', 'finance.ledger.delete',
             'finance.transfers.view', 'finance.transfers.create', 'finance.transfers.update', 'finance.transfers.delete',
             'finance.payables.view', 'finance.payables.create', 'finance.payables.update', 'finance.payables.delete',
+            'finance.receivables.view', 'finance.receivables.create', 'finance.receivables.update', 'finance.receivables.delete',
             'sales.payment.validate', // Hak validasi pembayaran sales
             'sales.order.view',
             'finance.notifikasi.view',
@@ -362,6 +369,7 @@ class RolePermissionSeeder extends Seeder
             'finance.ledger.view', 'finance.ledger.create',
             'finance.transfers.view', 'finance.transfers.create', 'finance.transfers.update',
             'finance.payables.view',
+            'finance.receivables.view', 'finance.receivables.create', 'finance.receivables.update',
             'finance.inbox.view', 'finance.inbox.update',
             'sales.order.view',
             'finance.notifikasi.view',

@@ -3,6 +3,8 @@
 namespace Modules\Finance\Services;
 
 use Modules\Finance\Models\FinanceAccount;
+use Modules\Finance\Models\FinanceReceivable;
+use Modules\Finance\Models\FinanceReceivablePayment;
 use Modules\Finance\Models\FinanceTransaction;
 use Illuminate\Support\Facades\DB;
 use Exception;
@@ -279,5 +281,160 @@ class FinanceService
         ]);
 
         return $transfer;
+    }
+
+    /**
+     * Buat catatan piutang non-penjualan (kasbon, pinjaman pihak ketiga, klaim vendor, lainnya).
+     */
+    public function createOtherReceivable(array $data, ?int $createdBy = null): FinanceReceivable
+    {
+        $amount = (float) ($data['amount'] ?? 0);
+        if ($amount <= 0) {
+            throw new Exception('Nominal piutang harus lebih besar dari nol.');
+        }
+
+        $disburse = (bool) ($data['disburse_from_account'] ?? true);
+        $accountId = $data['finance_account_id'] ?? null;
+
+        if ($disburse && ! $accountId) {
+            throw new Exception('Pilih rekening kas/bank sumber pencairan.');
+        }
+
+        return DB::transaction(function () use ($data, $amount, $disburse, $accountId, $createdBy) {
+            if ($disburse) {
+                $account = FinanceAccount::lockForUpdate()->findOrFail($accountId);
+                if ((float) $account->current_balance < $amount) {
+                    throw new Exception("Saldo rekening {$account->name} tidak mencukupi untuk mencairkan piutang.");
+                }
+            }
+
+            $receivable = FinanceReceivable::create([
+                'receivable_number' => $data['receivable_number'] ?? FinanceReceivable::generateReceivableNumber(),
+                'type' => $data['type'] ?? 'other',
+                'debtor_name' => $data['debtor_name'],
+                'debtor_contact' => $data['debtor_contact'] ?? null,
+                'user_id' => $data['user_id'] ?? null,
+                'finance_account_id' => $disburse ? $accountId : null,
+                'finance_category_id' => $data['finance_category_id'] ?? null,
+                'amount' => $amount,
+                'paid_amount' => 0,
+                'receivable_date' => $data['receivable_date'],
+                'due_date' => $data['due_date'] ?? null,
+                'status' => 'unpaid',
+                'disburse_from_account' => $disburse,
+                'description' => $data['description'] ?? null,
+                'proof_path' => $data['proof_path'] ?? null,
+                'created_by' => $createdBy ?? auth()->id(),
+            ]);
+
+            if ($disburse) {
+                $tx = $this->recordTransaction(
+                    accountId: $accountId,
+                    type: 'expense',
+                    amount: $amount,
+                    date: $data['receivable_date'],
+                    description: 'Pencairan Piutang ' . $receivable->receivable_number . ' - ' . $receivable->debtor_name . ($receivable->description ? ' (' . $receivable->description . ')' : ''),
+                    reference: $receivable,
+                    categoryId: $receivable->finance_category_id,
+                    createdBy: $createdBy ?? auth()->id()
+                );
+
+                $tx->update([
+                    'contact_name' => $receivable->debtor_name,
+                    'proof_path' => $receivable->proof_path,
+                ]);
+            }
+
+            return $receivable;
+        });
+    }
+
+    /**
+     * Catat cicilan atau pelunasan piutang non-penjualan.
+     */
+    public function recordOtherReceivablePayment(FinanceReceivable $receivable, array $data, ?int $createdBy = null): FinanceReceivablePayment
+    {
+        if (! in_array($receivable->status, ['unpaid', 'partial'], true)) {
+            throw new Exception('Piutang ini sudah berstatus ' . $receivable->status_label . ' dan tidak dapat menerima pembayaran.');
+        }
+
+        $amount = (float) ($data['amount'] ?? 0);
+        if ($amount <= 0) {
+            throw new Exception('Nominal pembayaran harus lebih besar dari nol.');
+        }
+
+        return DB::transaction(function () use ($receivable, $data, $amount, $createdBy) {
+            $locked = FinanceReceivable::lockForUpdate()->findOrFail($receivable->id);
+            $remaining = max(0, (float) $locked->amount - (float) $locked->paid_amount);
+
+            if ($amount > $remaining) {
+                throw new Exception('Nominal melebihi sisa tagihan (Rp ' . number_format($remaining, 0, ',', '.') . ').');
+            }
+
+            $payment = FinanceReceivablePayment::create([
+                'finance_receivable_id' => $locked->id,
+                'finance_account_id' => $data['finance_account_id'],
+                'finance_category_id' => $data['finance_category_id'] ?? null,
+                'amount' => $amount,
+                'payment_date' => $data['payment_date'],
+                'notes' => $data['notes'] ?? null,
+                'proof_path' => $data['proof_path'] ?? null,
+                'created_by' => $createdBy ?? auth()->id(),
+            ]);
+
+            $tx = $this->recordTransaction(
+                accountId: $data['finance_account_id'],
+                type: 'income',
+                amount: $amount,
+                date: $data['payment_date'],
+                description: 'Pelunasan Piutang ' . $locked->receivable_number . ' - ' . $locked->debtor_name . (! empty($data['notes']) ? ' (' . $data['notes'] . ')' : ''),
+                reference: $payment,
+                categoryId: $data['finance_category_id'] ?? null,
+                createdBy: $createdBy ?? auth()->id()
+            );
+
+            $tx->update([
+                'contact_name' => $locked->debtor_name,
+                'proof_path' => $payment->proof_path,
+            ]);
+
+            $newPaid = (float) $locked->paid_amount + $amount;
+            $newStatus = $newPaid >= (float) $locked->amount ? 'paid' : 'partial';
+
+            $locked->update([
+                'paid_amount' => $newPaid,
+                'status' => $newStatus,
+            ]);
+
+            return $payment;
+        });
+    }
+
+    /**
+     * Tandai piutang sebagai hapus buku (written_off) atau batal (void).
+     */
+    public function closeOtherReceivable(FinanceReceivable $receivable, string $targetStatus, ?string $reason = null): FinanceReceivable
+    {
+        if (! in_array($targetStatus, ['written_off', 'void'], true)) {
+            throw new Exception('Status penutupan piutang tidak valid.');
+        }
+
+        if (! in_array($receivable->status, ['unpaid', 'partial'], true)) {
+            throw new Exception('Piutang yang sudah selesai/ditutup tidak dapat diubah lagi.');
+        }
+
+        if ($targetStatus === 'void' && (float) $receivable->paid_amount > 0) {
+            throw new Exception('Piutang yang sudah memiliki cicilan masuk hanya dapat dihapusbukukan (Write-off), bukan dibatalkan.');
+        }
+
+        $notePrefix = $targetStatus === 'written_off' ? '[HAPUS BUKU]' : '[DIBATALKAN]';
+        $updatedDescription = trim(($receivable->description ? $receivable->description . "\n" : '') . $notePrefix . ($reason ? ' ' . $reason : ''));
+
+        $receivable->update([
+            'status' => $targetStatus,
+            'description' => $updatedDescription,
+        ]);
+
+        return $receivable;
     }
 }
