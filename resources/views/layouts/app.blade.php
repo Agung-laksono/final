@@ -1,7 +1,7 @@
 @php
     // Cek apakah direquest di dalam iframe secara eksplisit atau via browser header
     $isIframe = request()->query('iframe') || request()->header('X-Is-Iframe') || request()->header('Sec-Fetch-Dest') === 'iframe';
-    $layoutMode = $isIframe ? 'iframe' : request()->cookie('layout_mode', 'floating'); // Options: 'sidebar', 'floating', 'dock'
+    $layoutMode = $isIframe ? 'iframe' : request()->cookie('layout_mode', 'floating'); // Options: 'sidebar', 'floating', 'floating_grid', 'dock'
 @endphp
 
 @if($layoutMode === 'iframe')
@@ -10,6 +10,12 @@
     </x-layouts::app.iframe>
 @elseif($layoutMode === 'floating')
     <x-layouts::app.floating :title="$title ?? null">
+        <flux:main class="max-sm:!px-4 max-sm:!py-6">
+            {{ $slot }}
+        </flux:main>
+    </x-layouts::app.floating>
+@elseif($layoutMode === 'floating_grid')
+    <x-layouts::app.floating :title="$title ?? null" nav-partial="layouts.app.partials.floating-grid-nav">
         <flux:main class="max-sm:!px-4 max-sm:!py-6">
             {{ $slot }}
         </flux:main>

@@ -135,11 +135,12 @@ new #[Title('Appearance settings')] class extends Component {
         <flux:radio.group wire:model.live="layoutMode" variant="segmented" label="Layout Navigasi" x-on:change="localStorage.removeItem('dock_recent_tabs')">
             <flux:radio value="sidebar" icon="bars-4">Sidebar</flux:radio>
             <flux:radio value="floating" icon="squares-2x2">Speed Dial</flux:radio>
+            <flux:radio value="floating_grid" icon="device-phone-mobile">Android Grid</flux:radio>
             <flux:radio value="dock" icon="computer-desktop">Dock &amp; Tabs</flux:radio>
         </flux:radio.group>
 
         <div class="mt-2 text-sm text-zinc-500">
-            Pilihan layout navigasi ini disimpan di <em>browser</em> Anda (Cookie). Mode <strong>Sidebar</strong> aktif pada layar Tablet Horisontal &amp; Desktop (&ge; 1024px) dan otomatis beralih ke <strong>Speed Dial (Floating)</strong> pada HP &amp; Tablet Portrait (&lt; 1024px).
+            Pilihan layout navigasi ini disimpan di <em>browser</em> Anda (Cookie). Mode <strong>Sidebar</strong> aktif pada layar Tablet Horisontal &amp; Desktop (&ge; 1024px) dan otomatis beralih ke <strong>Speed Dial (Floating)</strong> pada HP &amp; Tablet Portrait (&lt; 1024px). Mode <strong>Android Grid</strong> menampilkan menu floating bertingkat ala grid aplikasi Android yang menyimpan posisi menu terakhir.
         </div>
 
     </x-pages::settings.layout>

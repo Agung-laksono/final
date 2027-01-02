@@ -753,6 +753,30 @@
 
                     {{-- Group 3: Tampilan --}}
                     <div class="flex items-center bg-white/70 dark:bg-zinc-800/70 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-700/80 rounded-full shadow-lg p-1.5 gap-1">
+                        {{-- Quick Switch to Android Grid Mode --}}
+                        <button type="button"
+                                x-data="{ switching: false }"
+                                x-on:click="
+                                    if (switching) return;
+                                    switching = true;
+                                    fetch('{{ route('settings.layout-mode') }}', {
+                                        method: 'POST',
+                                        headers: {
+                                            'Content-Type': 'application/json',
+                                            'Accept': 'application/json',
+                                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                        },
+                                        body: JSON.stringify({ mode: 'floating_grid' })
+                                    }).then((res) => {
+                                        if (res.ok) window.top.location.reload();
+                                        else switching = false;
+                                    }).catch(() => { switching = false; });
+                                "
+                                class="w-9 h-9 lg:w-10 lg:h-10 flex items-center justify-center rounded-full hover:bg-accent/10 text-zinc-600 dark:text-zinc-300 hover:text-accent-content transition-colors"
+                                title="Ganti ke Menu Grid Android">
+                            <flux:icon.device-phone-mobile class="w-4 h-4 lg:w-5 lg:h-5" />
+                        </button>
+
                         {{-- Theme Toggle --}}
                         <button type="button" 
                                 x-on:click="

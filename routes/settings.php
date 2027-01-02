@@ -1,11 +1,40 @@
 <?php
 
 use App\Http\Controllers\GoogleDriveOAuthController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Volt\Volt;
 
 Route::middleware(['auth'])->group(function () {
+    Route::post('settings/layout-mode', function (Request $request) {
+        $validator = Validator::make($request->all(), [
+            'mode' => ['required', 'in:sidebar,floating,floating_grid,dock'],
+        ]);
+
+        if ($validator->fails()) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => $validator->errors()->first(),
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            return back()->withErrors($validator);
+        }
+
+        $mode = $validator->validated()['mode'];
+        Cookie::queue('layout_mode', $mode, 60 * 24 * 365);
+
+        if ($request->expectsJson()) {
+            return response()->json(['mode' => $mode]);
+        }
+
+        return back();
+    })->name('settings.layout-mode');
+
     Route::get('settings', function () {
         if (auth()->user()->can('profile.view')) {
             return redirect()->route('profile.edit');

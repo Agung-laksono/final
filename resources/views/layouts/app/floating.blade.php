@@ -1,3 +1,4 @@
+@props(['navPartial' => 'layouts.app.partials.floating-nav'])
 <!DOCTYPE html>
 <!-- Cache bust for CSS: 2026-07-18 -->
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
@@ -5,10 +6,10 @@
         @include('partials.head')
         <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
     </head>
-    <body class="min-h-screen bg-zinc-50 dark:bg-zinc-900 floating-layout">
+    <body class="min-h-screen bg-zinc-50 dark:bg-zinc-900 floating-layout" data-layout-mode="{{ request()->cookie('layout_mode', 'floating') }}">
     @include('layouts.app.global-loader')
         {{ $slot }}
-        @include('layouts.app.partials.floating-nav')
+        @include($navPartial)
         @persist('toast')
             <flux:toast.group>
                 <flux:toast />
