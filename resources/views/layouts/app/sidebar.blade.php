@@ -838,14 +838,14 @@
             "
             x-show="open"
             x-cloak
-            class="fixed inset-0 z-[1000] flex items-start justify-center pt-[12vh] px-4 print:hidden">
+            class="fixed inset-0 z-[1000] flex items-stretch sm:items-start justify-center pt-0 px-0 sm:pt-[12vh] sm:px-4 print:hidden">
             <div class="fixed inset-0 bg-zinc-950/50 backdrop-blur-xs" @click="close()" x-transition.opacity></div>
-            <div class="relative w-full max-w-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-2xl overflow-hidden"
+            <div class="relative w-full max-w-none sm:max-w-lg h-dvh sm:h-auto bg-white dark:bg-zinc-900 border-0 sm:border border-zinc-200 dark:border-zinc-700 rounded-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col"
                  x-transition.scale.95.opacity
                  @keydown.arrow-down.prevent="selectedIndex = Math.min(filtered.length - 1, selectedIndex + 1)"
                  @keydown.arrow-up.prevent="selectedIndex = Math.max(0, selectedIndex - 1)"
                  @keydown.enter.prevent="go(filtered[selectedIndex])">
-                <div class="flex items-center gap-2.5 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+                <div class="flex items-center gap-2.5 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
                     <flux:icon.magnifying-glass class="w-4 h-4 text-zinc-400 shrink-0" />
                     <input x-ref="cmdInput"
                            x-model="query"
@@ -855,7 +855,7 @@
                            class="w-full bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none" />
                     <button type="button" @click="close()" class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">ESC</button>
                 </div>
-                <div class="max-h-80 overflow-y-auto custom-scrollbar p-2 space-y-0.5">
+                <div class="flex-1 sm:flex-initial sm:max-h-80 overflow-y-auto custom-scrollbar p-2 space-y-0.5">
                     <template x-for="(item, idx) in filtered" :key="item.url">
                         <button type="button"
                                 @click="go(item)"

@@ -192,12 +192,12 @@ new class extends Component {
         
         <!-- Modal Container -->
         <div x-show="show" class="fixed inset-0 z-[210] overflow-y-auto" @click="show = false">
-            <div class="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
+            <div class="flex min-h-full items-stretch sm:items-center justify-center p-0 sm:p-4 text-center">
                 <!-- Modal Panel -->
                 <div x-show="show" @click.stop
                      x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
                      x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-                     class="relative transform rounded-xl bg-white dark:bg-zinc-900 text-left shadow-xl transition-all w-full md:w-[800px] max-w-full border border-zinc-200 dark:border-zinc-800"
+                     class="relative transform rounded-none sm:rounded-xl bg-white dark:bg-zinc-900 text-left shadow-xl transition-all w-full md:w-[800px] max-w-full min-h-dvh sm:min-h-0 border-0 sm:border border-zinc-200 dark:border-zinc-800"
                      wire:ignore.self>
                     <div class="p-6">
                         <div class="space-y-6">

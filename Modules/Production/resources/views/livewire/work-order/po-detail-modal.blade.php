@@ -506,8 +506,8 @@ $cancelSPK = function () {
 </flux:modal>
 
 <flux:modal name="preview-modal" class="w-full max-w-4xl p-0 bg-transparent shadow-none border-none">
-    <div x-data="{ previewImage: '' }" @preview-image.window="previewImage = $event.detail; $flux.modal('preview-modal').show()" class="relative flex flex-col items-center justify-center p-4">
-        <button type="button" @click="$flux.modal('preview-modal').close()" class="absolute top-0 right-0 text-white hover:text-zinc-300 bg-black/50 rounded-full p-2 focus:outline-none transition-colors hover:bg-black/70 z-10">
+    <div x-data="{ previewImage: '' }" @preview-image.window="previewImage = $event.detail; $flux.modal('preview-modal').show()" class="relative flex flex-col items-center justify-center p-4 min-h-dvh sm:min-h-0">
+        <button type="button" @click="$flux.modal('preview-modal').close()" class="absolute top-3 right-3 sm:top-0 sm:right-0 text-white hover:text-zinc-300 bg-black/50 rounded-full p-2 focus:outline-none transition-colors hover:bg-black/70 z-10">
             <flux:icon.x-mark class="w-6 h-6" />
         </button>
         <img :src="previewImage" class="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl">

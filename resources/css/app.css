@@ -478,3 +478,30 @@ select:focus[data-flux-control] {
 .dark .bg-pattern-production {
     background-image: url("data:image/svg+xml,%3Csvg width='400' height='400' viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' stroke-opacity='0.04'%3E%3Cg transform='translate(60,60)'%3E%3Cpath d='M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 5l-2 2'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3C/g%3E%3Cg transform='translate(260,140)'%3E%3Cpath d='M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 5l-2 2'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3C/g%3E%3Cg transform='translate(150,280)'%3E%3Cpath d='M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 5l-2 2'/%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3C/g%3E%3Cg transform='translate(160,80)'%3E%3Cpath d='M14 14l6 6c1 1 3 1 4 0s1-3 0-4l-6-6 M8 8c-3-3-8-2-8 2 0 1 1 2 2 2l2-2 3 3-2 2c0 1 1 2 2 2 4 0 5-5 2-8z'/%3E%3C/g%3E%3Cg transform='translate(80,240)'%3E%3Cpath d='M14 14l6 6c1 1 3 1 4 0s1-3 0-4l-6-6 M8 8c-3-3-8-2-8 2 0 1 1 2 2 2l2-2 3 3-2 2c0 1 1 2 2 2 4 0 5-5 2-8z'/%3E%3C/g%3E%3Cg transform='translate(320,300)'%3E%3Cpath d='M14 14l6 6c1 1 3 1 4 0s1-3 0-4l-6-6 M8 8c-3-3-8-2-8 2 0 1 1 2 2 2l2-2 3 3-2 2c0 1 1 2 2 2 4 0 5-5 2-8z'/%3E%3C/g%3E%3Cg transform='translate(280,40)'%3E%3Cpath d='M4 22v-12l4 4v-8l4 4v-8l4 4v-8l4 4v12z M18 4v-4h2v4'/%3E%3C/g%3E%3Cg transform='translate(50,150)'%3E%3Cpath d='M4 22v-12l4 4v-8l4 4v-8l4 4v-8l4 4v12z M18 4v-4h2v4'/%3E%3C/g%3E%3Cg transform='translate(220,200)'%3E%3Cpath d='M4 22v-12l4 4v-8l4 4v-8l4 4v-8l4 4v12z M18 4v-4h2v4'/%3E%3C/g%3E%3Cg transform='translate(120,30)'%3E%3Cpath d='M2 16h20 M6 16c0-6 4-8 6-8s6 2 6 8'/%3E%3C/g%3E%3Cg transform='translate(330,220)'%3E%3Cpath d='M2 16h20 M6 16c0-6 4-8 6-8s6 2 6 8'/%3E%3C/g%3E%3Cg transform='translate(60,330)'%3E%3Cpath d='M2 16h20 M6 16c0-6 4-8 6-8s6 2 6 8'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
 }
+
+/* Fullscreen modals on mobile (< 640px) */
+@media (max-width: 639px) {
+    [data-flux-modal] > dialog:not([data-flux-modal-overflow]) {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        min-height: 100dvh !important;
+        margin: 0 !important;
+        inset: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        overflow-y: auto;
+    }
+
+    [data-flux-modal] > dialog[data-flux-modal-overflow] [data-flux-modal-content] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        min-height: 100dvh !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+}

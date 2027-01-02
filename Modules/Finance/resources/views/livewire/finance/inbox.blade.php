@@ -262,8 +262,8 @@ on([
     @endif
 
     <!-- Alpine Modal for Image Preview -->
-    <div x-show="showPreviewModal" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" x-transition.opacity>
-        <div @click.away="showPreviewModal = false" class="relative max-w-4xl w-full max-h-[90vh] bg-zinc-900 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+    <div x-show="showPreviewModal" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4" x-transition.opacity>
+        <div @click.away="showPreviewModal = false" class="relative max-w-4xl w-full h-dvh sm:h-auto max-h-dvh sm:max-h-[90vh] bg-zinc-900 rounded-none sm:rounded-2xl overflow-hidden shadow-2xl flex flex-col">
             <div class="flex justify-between items-center p-4 border-b border-zinc-800 bg-zinc-900/50 absolute top-0 left-0 w-full z-10">
                 <div class="text-white font-medium text-sm">Pratinjau Bukti Transfer</div>
                 <button @click="showPreviewModal = false" class="text-zinc-400 hover:text-white transition-colors bg-black/50 hover:bg-black rounded-full p-2">

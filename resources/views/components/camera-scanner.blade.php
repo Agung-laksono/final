@@ -1,5 +1,5 @@
 <flux:modal name="camera-scanner-modal" class="w-full max-w-md p-0" x-on:close="$dispatch('stop-camera-scanner')">
-    <div x-data="cameraScannerComponent()" x-on:stop-camera-scanner.window="stopScanner" class="p-4 sm:p-6 bg-white dark:bg-zinc-800 flex flex-col relative rounded-xl">
+    <div x-data="cameraScannerComponent()" x-on:stop-camera-scanner.window="stopScanner" class="p-4 sm:p-6 bg-white dark:bg-zinc-800 flex flex-col relative rounded-none sm:rounded-xl min-h-dvh sm:min-h-0">
         <!-- Judul dinamis berdasarkan mode -->
         <h2 class="text-xl font-bold mb-1 text-center text-zinc-900 dark:text-white">Pindai Barcode</h2>
         <p x-show="scanMode === 'continuous'" class="text-xs text-center text-emerald-600 dark:text-emerald-400 mb-3 font-medium">Mode Beruntun — Tekan "Selesai" jika sudah</p>

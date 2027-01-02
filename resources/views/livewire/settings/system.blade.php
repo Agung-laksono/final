@@ -2060,9 +2060,9 @@ new class extends Component {
                     $event.stopPropagation();
                 }
             "
-            class="fixed inset-0 z-[99999] bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 select-none"
+            class="fixed inset-0 z-[99999] bg-zinc-950/90 backdrop-blur-md flex items-stretch sm:items-center justify-center p-0 sm:p-6 select-none"
         >
-            <div class="w-full max-w-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden">
+            <div class="w-full max-w-none sm:max-w-2xl min-h-dvh sm:min-h-0 bg-white dark:bg-zinc-900 border-0 sm:border border-zinc-200 dark:border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col justify-center sm:block">
                 {{-- Overlay Header --}}
                 <div class="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 {{ $updateError ? 'bg-rose-50/70 dark:bg-rose-950/30' : ($isCountingDown ? 'bg-amber-50/80 dark:bg-amber-950/30' : ($updatePhase === 5 ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-indigo-50/70 dark:bg-indigo-950/30')) }}">
                     <div class="flex items-center gap-3 min-w-0">

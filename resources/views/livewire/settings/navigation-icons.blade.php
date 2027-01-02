@@ -218,14 +218,14 @@ new class extends Component {
 
     {{-- Icon Picker Modal --}}
     @if($showIconPicker)
-    <div class="fixed inset-0 z-[10100] flex items-end sm:items-center justify-center p-4"
+    <div class="fixed inset-0 z-[10100] flex items-stretch sm:items-center justify-center p-0 sm:p-4"
          x-data x-on:keydown.escape.window="$wire.showIconPicker = false">
         {{-- Backdrop --}}
         <div class="absolute inset-0 bg-black/40" wire:click="$set('showIconPicker', false)"></div>
 
         {{-- Panel --}}
-        <div class="relative z-10 w-full max-w-sm bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col">
-            <div class="px-4 pt-4 pb-0 border-b border-zinc-100 dark:border-zinc-800">
+        <div class="relative z-10 w-full max-w-none sm:max-w-sm h-dvh sm:h-auto bg-white dark:bg-zinc-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col">
+            <div class="px-4 pt-4 pb-0 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
                 <div class="flex items-center justify-between mb-3">
                     <div class="flex items-center gap-2">
                         <div class="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600">
@@ -252,13 +252,13 @@ new class extends Component {
             </div>
 
             @if($activeTab === 'flux')
-            <div class="p-4 bg-zinc-50 dark:bg-zinc-800/50">
+            <div class="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex-1 flex flex-col min-h-0">
                 <input wire:model.live="iconSearch"
                        type="text"
                        placeholder="Cari icon..."
-                       class="w-full text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-400 outline-none text-zinc-700 dark:text-zinc-300 placeholder-zinc-400 mb-3"
+                       class="w-full text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 focus:ring-2 focus:ring-indigo-400 outline-none text-zinc-700 dark:text-zinc-300 placeholder-zinc-400 mb-3 shrink-0"
                 />
-                <div class="grid grid-cols-6 gap-1.5 max-h-64 overflow-y-auto pr-1">
+                <div class="grid grid-cols-6 gap-1.5 flex-1 sm:max-h-64 overflow-y-auto pr-1 content-start">
                     @foreach($this->filteredIcons as $icon)
                     <button wire:click="selectIcon('{{ $icon }}')"
                             title="{{ $icon }}"

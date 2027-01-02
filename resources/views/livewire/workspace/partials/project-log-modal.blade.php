@@ -1,6 +1,6 @@
 <flux:modal name="project-log" class="w-full max-w-2xl p-0 overflow-hidden">
     @if($selectedProject)
-    <div class="flex flex-col h-[80vh] md:h-[600px] bg-white dark:bg-zinc-900 relative">
+    <div class="flex flex-col h-dvh sm:h-[80vh] md:h-[600px] bg-white dark:bg-zinc-900 relative">
         
         {{-- Header --}}
         <div class="shrink-0 p-6 border-b border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md sticky top-0 z-20 flex justify-between items-center">

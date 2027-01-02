@@ -570,9 +570,9 @@ $confirmSaveMaklon = function () {
     
     {{-- PREVIEW MODAL (A4 Document Style) --}}
     <flux:modal wire:model="show_preview_modal" class="min-w-[50rem] max-w-4xl p-0">
-        <div class="bg-zinc-100 dark:bg-zinc-900 rounded-xl overflow-hidden">
+        <div class="bg-zinc-100 dark:bg-zinc-900 rounded-none sm:rounded-xl overflow-hidden h-dvh sm:h-auto flex flex-col">
             {{-- Header Action Bar --}}
-            <div class="bg-zinc-800 dark:bg-zinc-950 text-white p-4 flex justify-between items-center">
+            <div class="bg-zinc-800 dark:bg-zinc-950 text-white p-4 flex justify-between items-center shrink-0">
                 <div>
                     <h3 class="font-bold text-lg">Mode Pratinjau Dokumen</h3>
                     <p class="text-xs text-zinc-400">Tampilan ini mensimulasikan hasil cetak SPK fisik.</p>
@@ -584,7 +584,7 @@ $confirmSaveMaklon = function () {
             </div>
             
             {{-- A4 Paper Simulation --}}
-            <div class="p-6 md:p-8 max-h-[75vh] overflow-y-auto custom-scrollbar bg-zinc-200 dark:bg-black/50">
+            <div class="p-4 sm:p-6 md:p-8 flex-1 sm:flex-none sm:max-h-[75vh] overflow-y-auto custom-scrollbar bg-zinc-200 dark:bg-black/50">
                 <div class="flex flex-col gap-8 items-center pb-8">
                     {{-- HALAMAN 1: SUMMARY --}}
                     <div class="bg-white dark:bg-white w-full shadow-xl border border-zinc-300 p-8 md:p-12 text-zinc-900 font-sans shrink-0 flex flex-col relative" style="max-width: 210mm; min-height: 297mm;">

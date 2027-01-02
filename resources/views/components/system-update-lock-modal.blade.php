@@ -204,12 +204,12 @@
         x-show="showMaintenanceLock()"
         x-cloak
         x-transition.opacity.duration.200ms
-        class="fixed inset-0 z-[99998] bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 select-none"
+        class="fixed inset-0 z-[99998] bg-zinc-950/90 backdrop-blur-md flex items-center justify-center p-0 sm:p-6 select-none"
         role="dialog"
         aria-modal="true"
         aria-label="Sistem Dalam Mode Pemeliharaan"
     >
-        <div class="w-full max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-4">
+        <div class="w-full max-w-none sm:max-w-md min-h-dvh sm:min-h-0 bg-white dark:bg-zinc-900 border-0 sm:border border-zinc-200 dark:border-zinc-800 rounded-none sm:rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-4 flex flex-col justify-center">
             <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                 <flux:icon.lock-closed class="w-7 h-7 animate-pulse" />
             </div>
