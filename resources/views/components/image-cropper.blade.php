@@ -80,10 +80,10 @@
                     </div>
 
                     {{-- Corner Handles (Diperbesar untuk touch screen) --}}
-                    <div class="absolute -top-2.5 -left-2.5 w-5 h-5 bg-blue-500 cursor-nwse-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'nw')" @touchstart.prevent.stop="onPointerDown($event, 'nw')"></div>
-                    <div class="absolute -top-2.5 -right-2.5 w-5 h-5 bg-blue-500 cursor-nesw-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'ne')" @touchstart.prevent.stop="onPointerDown($event, 'ne')"></div>
-                    <div class="absolute -bottom-2.5 -left-2.5 w-5 h-5 bg-blue-500 cursor-nesw-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'sw')" @touchstart.prevent.stop="onPointerDown($event, 'sw')"></div>
-                    <div class="absolute -bottom-2.5 -right-2.5 w-5 h-5 bg-blue-500 cursor-nwse-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'se')" @touchstart.prevent.stop="onPointerDown($event, 'se')"></div>
+                    <div class="absolute -top-2.5 -left-2.5 w-5 h-5 bg-accent cursor-nwse-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'nw')" @touchstart.prevent.stop="onPointerDown($event, 'nw')"></div>
+                    <div class="absolute -top-2.5 -right-2.5 w-5 h-5 bg-accent cursor-nesw-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'ne')" @touchstart.prevent.stop="onPointerDown($event, 'ne')"></div>
+                    <div class="absolute -bottom-2.5 -left-2.5 w-5 h-5 bg-accent cursor-nesw-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'sw')" @touchstart.prevent.stop="onPointerDown($event, 'sw')"></div>
+                    <div class="absolute -bottom-2.5 -right-2.5 w-5 h-5 bg-accent cursor-nwse-resize rounded-full shadow border-2 border-white" @mousedown.prevent.stop="onPointerDown($event, 'se')" @touchstart.prevent.stop="onPointerDown($event, 'se')"></div>
                 </div>
             </div>
         </div>
@@ -126,14 +126,14 @@
                         <span class="text-zinc-500 dark:text-zinc-400">Maks Resolusi <span x-show="imgNatW" class="text-[10px] text-zinc-400 ml-1" x-text="`(Asli: ${imgNatW}x${imgNatH}px)`"></span></span>
                         <span class="font-medium text-zinc-700 dark:text-zinc-300" x-text="maxSize + ' px'"></span>
                     </div>
-                    <input type="range" x-model.number="maxSize" @input.debounce.300ms="updatePreviewSize()" min="400" max="2000" step="100" class="w-full accent-blue-500">
+                    <input type="range" x-model.number="maxSize" @input.debounce.300ms="updatePreviewSize()" min="400" max="2000" step="100" class="w-full accent-accent">
                 </div>
                 <div>
                     <div class="flex justify-between text-xs mb-1">
                         <span class="text-zinc-500 dark:text-zinc-400">Tingkat Kompresi WEBP</span>
                         <span class="font-medium text-zinc-700 dark:text-zinc-300" x-text="(quality * 100) + '%'"></span>
                     </div>
-                    <input type="range" x-model.number="quality" @input.debounce.300ms="updatePreviewSize()" min="0.1" max="1" step="0.1" class="w-full accent-blue-500">
+                    <input type="range" x-model.number="quality" @input.debounce.300ms="updatePreviewSize()" min="0.1" max="1" step="0.1" class="w-full accent-accent">
                 </div>
             </div>
         </div>
@@ -143,7 +143,7 @@
             <div class="flex justify-between text-xs mb-1">
                 <span class="text-zinc-500 dark:text-zinc-400 font-medium">Nama Gambar <span class="text-zinc-400 font-normal">(untuk mempermudah pencarian)</span></span>
             </div>
-            <input type="text" x-model="customFileName" placeholder="Ketik nama gambar..." class="w-full text-sm border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition-all" maxlength="80">
+            <input type="text" x-model="customFileName" placeholder="Ketik nama gambar..." class="w-full text-sm border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent shadow-sm transition-all" maxlength="80">
         </div>
 
         <div class="flex flex-col-reverse md:flex-row justify-between items-center gap-4 mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
@@ -182,21 +182,21 @@
     @elseif (!$image)
     <div x-show="!originalFile && !isCropping" style="display: none;" class="w-full">
         @if ($mode === 'button')
-            <button type="button" @click="pickFile('gallery')" class="cursor-pointer flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors w-fit shadow-sm">
+            <button type="button" @click="pickFile('gallery')" class="cursor-pointer flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold bg-accent hover:bg-accent-hover text-[var(--color-accent-foreground)] rounded-lg transition-colors w-fit shadow-sm">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                 {{ $label }}
                 <input type="file" x-ref="fileInputMain" @change="handleFile" accept="{{ $accept }}" class="hidden" />
             </button>
         @else
             <div class="relative w-full aspect-square rounded-xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 flex flex-col items-center justify-center overflow-hidden bg-zinc-50 dark:bg-zinc-800/50 transition-colors"
-                 :class="isDragging ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : ''"
+                 :class="isDragging ? 'border-accent bg-accent/10' : ''"
                  @dragover.prevent="isDragging = true"
                  @dragleave.prevent="isDragging = false"
                  @drop.prevent="isDragging = false; if($event.dataTransfer.files.length) processFile($event.dataTransfer.files[0])">
 
                 <div class="flex gap-6 items-center justify-center">
                     {{-- Tombol Kamera --}}
-                    <div @click="pickFile('camera')" class="cursor-pointer flex flex-col items-center gap-1.5 text-zinc-400 hover:text-blue-500 transition-colors">
+                    <div @click="pickFile('camera')" class="cursor-pointer flex flex-col items-center gap-1.5 text-zinc-400 hover:text-accent-content transition-colors">
                         <flux:icon.camera class="w-8 h-8" />
                         <span class="text-[11px] font-semibold">Kamera</span>
                         <input type="file" x-ref="fileInputCamera" @change="handleFile" accept="image/*" capture="environment" class="hidden" title="Buka Kamera" />
@@ -205,7 +205,7 @@
                     <div class="w-px h-10 bg-zinc-300 dark:bg-zinc-600"></div>
 
                     {{-- Tombol Galeri --}}
-                    <div @click="pickFile('gallery')" class="cursor-pointer flex flex-col items-center gap-1.5 text-zinc-400 hover:text-blue-500 transition-colors">
+                    <div @click="pickFile('gallery')" class="cursor-pointer flex flex-col items-center gap-1.5 text-zinc-400 hover:text-accent-content transition-colors">
                         <flux:icon.photo class="w-8 h-8" />
                         <span class="text-[11px] font-semibold">Galeri</span>
                         <input type="file" x-ref="fileInputMain" @change="handleFile" accept="{{ $accept }}" class="hidden" title="Unggah Foto" />

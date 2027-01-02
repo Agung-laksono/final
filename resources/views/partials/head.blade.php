@@ -87,6 +87,31 @@
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 @fluxAppearance
 
+@php
+    $appPalette = \App\Services\ThemeService::activeAppPalette();
+    $loginPalette = \App\Services\ThemeService::activeLoginPalette();
+@endphp
+<style id="app-accent-theme">
+    :root {
+        --color-accent: {{ $appPalette['light'] }};
+        --color-accent-hover: {{ $appPalette['hover'] }};
+        --color-accent-content: {{ $appPalette['content_light'] }};
+        --color-accent-foreground: {{ $appPalette['foreground_light'] }};
+        --login-accent: {{ $loginPalette['light'] }};
+        --login-accent-hover: {{ $loginPalette['hover'] }};
+        --login-accent-foreground: {{ $loginPalette['foreground_light'] }};
+    }
+    .dark {
+        --color-accent: {{ $appPalette['dark'] }};
+        --color-accent-hover: {{ $appPalette['hover'] }};
+        --color-accent-content: {{ $appPalette['content_dark'] }};
+        --color-accent-foreground: {{ $appPalette['foreground_dark'] }};
+        --login-accent: {{ $loginPalette['dark'] }};
+        --login-accent-hover: {{ $loginPalette['hover'] }};
+        --login-accent-foreground: {{ $loginPalette['foreground_dark'] }};
+    }
+</style>
+
 <!-- Library Cetak Label QR Code (Frontend) -->
 <script src="{{ asset('js/qrcode.min.js') }}"></script>
 

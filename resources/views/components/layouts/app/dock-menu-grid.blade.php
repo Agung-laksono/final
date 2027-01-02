@@ -10,11 +10,11 @@
             <div class="flex items-center gap-1">
                 {{-- Bell toggle button --}}
                 @php $unread = auth()->user()->unreadNotifications()->count(); @endphp
-                <button @click="showNotifs = !showNotifs" class="relative flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-zinc-400 transition-colors" :class="showNotifs ? 'text-blue-500 bg-blue-50 dark:bg-blue-500/10' : 'hover:text-zinc-600 dark:hover:text-zinc-200'">
+                <button @click="showNotifs = !showNotifs" class="relative flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-zinc-400 transition-colors" :class="showNotifs ? 'text-accent-content bg-accent/10' : 'hover:text-zinc-600 dark:hover:text-zinc-200'">
                     <flux:icon.bell class="w-[16px] h-[16px]" />
                     <span class="text-[12px] font-medium">Notifikasi</span>
                     @if($unread > 0)
-                        <span class="w-2 h-2 bg-blue-500 rounded-full border-2 border-zinc-50 dark:border-zinc-900"></span>
+                        <span class="w-2 h-2 bg-accent rounded-full border-2 border-zinc-50 dark:border-zinc-900"></span>
                     @endif
                 </button>
 
@@ -92,7 +92,7 @@
                             @if(!$item['permission'] || auth()->user()->can($item['permission']))
                             
                             <a href="{{ route($item['route_name']) }}" data-drawer-url="{{ route($item['route_name'], [], false) }}" wire:navigate class="flex flex-col items-center gap-2 md:gap-3 group">
-                                <div class="w-12 h-12 md:w-14 md:h-14 xl:w-16 xl:h-16 rounded-2xl md:rounded-[1.25rem] xl:rounded-3xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 group-hover:bg-indigo-50 dark:group-hover:bg-indigo-900/30 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                <div class="w-12 h-12 md:w-14 md:h-14 xl:w-16 xl:h-16 rounded-2xl md:rounded-[1.25rem] xl:rounded-3xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-400 group-hover:bg-accent/10 group-hover:text-accent-content transition-colors">
                                     @if($hasBadge)
                                         <div class="relative">
                                             @if(($item['icon_type'] ?? 'flux') === 'image' && $item['image_path'])

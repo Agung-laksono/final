@@ -657,8 +657,8 @@
                 <button @click.stop="open = !open; if(!open) setTimeout(() => activeMenu = null, 300); else activeMenu = null; clearIdle(); startIdleTimer();"
                         :aria-expanded="open.toString()"
                         aria-label="Menu Navigasi Utama"
-                        class="relative touch-manipulation bg-indigo-600 text-white shadow-xl hover:shadow-indigo-500/50 flex items-center justify-center transition-all duration-500 focus:outline-none z-20 group/fab hover:opacity-100"
-                        :class="isIdle && !open ? 'w-12 h-12 lg:w-14 lg:h-14 rounded-2xl shadow-md border border-indigo-400/40 bg-indigo-600/85 dark:bg-indigo-600/85 opacity-70' : 'w-12 h-12 lg:w-16 lg:h-16 rounded-full hover:scale-105 opacity-100 grayscale-0'"
+                        class="relative touch-manipulation bg-accent hover:bg-accent-hover text-[var(--color-accent-foreground)] shadow-xl flex items-center justify-center transition-all duration-500 focus:outline-none z-20 group/fab hover:opacity-100"
+                        :class="isIdle && !open ? 'w-12 h-12 lg:w-14 lg:h-14 rounded-2xl shadow-md border border-accent/40 bg-accent/85 opacity-70' : 'w-12 h-12 lg:w-16 lg:h-16 rounded-full hover:scale-105 opacity-100 grayscale-0'"
                         title="{{ $fabAppName }}">
                     
                     {{-- PWA Icon sebagai background --}}
@@ -666,7 +666,7 @@
                         <div class="absolute inset-0 pointer-events-none overflow-hidden transition-all duration-500" :class="isIdle && !open ? 'rounded-2xl' : 'rounded-full'">
                             <img x-show="!open" src="{{ $fabIconUrl }}" alt="{{ $fabAppName }}" class="absolute inset-0 w-full h-full object-cover select-none scale-110 blur-[1px] brightness-75 transition-all duration-500" :class="isIdle ? 'opacity-80' : 'opacity-100'" />
                             {{-- Overlay agar icon hamburger tetap terbaca --}}
-                            <div x-show="!open" class="absolute inset-0 transition-all duration-500" :class="isIdle ? 'bg-indigo-900/40' : 'bg-indigo-900/60'"></div>
+                            <div x-show="!open" class="absolute inset-0 transition-all duration-500" :class="isIdle ? 'bg-zinc-950/35' : 'bg-zinc-950/50'"></div>
                         </div>
                     @endif
 
@@ -680,12 +680,12 @@
                         <livewire:layout.sidebar-badge type="total_all" positionClass="-right-1 -top-1"  :wire:key="($badgePrefix ?? 'float') . '-item-19'" />
                     </div>
 
-                    <flux:icon.bars-3 class="absolute transition-all duration-500 drop-shadow text-white" 
+                    <flux:icon.bars-3 class="absolute transition-all duration-500 drop-shadow text-[var(--color-accent-foreground)]" 
                                       x-bind:class="[
                                           open ? 'opacity-0 rotate-90 scale-50' : 'opacity-100 rotate-0 scale-100',
                                           'w-5 h-5 lg:w-6 lg:h-6'
                                       ]" />
-                    <flux:icon.x-mark class="absolute transition-all duration-500 drop-shadow text-white" 
+                    <flux:icon.x-mark class="absolute transition-all duration-500 drop-shadow text-[var(--color-accent-foreground)]" 
                                       x-bind:class="[
                                           open ? 'opacity-100 rotate-0 scale-100' : 'opacity-0 -rotate-90 scale-50',
                                           'w-5 h-5 lg:w-6 lg:h-6'

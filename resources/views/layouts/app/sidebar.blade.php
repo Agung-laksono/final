@@ -726,14 +726,14 @@
                                     <flux:menu.item
                                         :href="$subItem['url']"
                                         wire:navigate
-                                        class="{{ !empty($subItem['is_current']) ? 'bg-sky-50! dark:bg-sky-950/40! text-sky-700! dark:text-sky-300! font-semibold' : '' }}"
+                                        class="{{ !empty($subItem['is_current']) ? 'bg-accent/10! text-accent-content! font-semibold' : '' }}"
                                     >
                                         <div class="flex items-center justify-between w-full gap-2">
                                             <div class="flex items-center gap-2 min-w-0">
                                                 @if(($subItem['icon_type'] ?? 'flux') === 'image' && !empty($subItem['image_path']))
                                                     <img src="{{ Storage::url($subItem['image_path']) }}" class="object-contain w-4 h-4 shrink-0" />
                                                 @elseif(!empty($subItem['icon']))
-                                                    <flux:icon :icon="$subItem['icon']" class="w-4 h-4 shrink-0 {{ !empty($subItem['is_current']) ? 'text-sky-600 dark:text-sky-400' : 'text-zinc-500 dark:text-zinc-400' }}" />
+                                                    <flux:icon :icon="$subItem['icon']" class="w-4 h-4 shrink-0 {{ !empty($subItem['is_current']) ? 'text-accent-content' : 'text-zinc-500 dark:text-zinc-400' }}" />
                                                 @endif
                                                 <span class="truncate text-xs">{{ __($subItem['label']) }}</span>
                                             </div>
@@ -742,7 +742,7 @@
                                                     <livewire:layout.sidebar-badge :type="$subItem['badge']" :inline="true" wire:key="hdr-dd-{{ $loop->index }}" />
                                                 @endif
                                                 @if(!empty($subItem['is_current']))
-                                                    <flux:icon.check class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                                                    <flux:icon.check class="w-3.5 h-3.5 text-accent-content shrink-0" />
                                                 @endif
                                             </div>
                                         </div>
@@ -767,7 +767,7 @@
                         @if(($activeSubmenu['icon_type'] ?? 'flux') === 'image' && !empty($activeSubmenu['image_path']))
                             <img src="{{ Storage::url($activeSubmenu['image_path']) }}" class="object-contain w-4 h-4 shrink-0" />
                         @elseif(!empty($activeSubmenu['icon']))
-                            <flux:icon :icon="$activeSubmenu['icon']" class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <flux:icon :icon="$activeSubmenu['icon']" class="w-4 h-4 text-accent-content shrink-0" />
                         @endif
                         <span class="truncate">{{ __($activeSubmenu['label']) }}</span>
                     </div>
@@ -860,7 +860,7 @@
                         <button type="button"
                                 @click="go(item)"
                                 @mouseenter="selectedIndex = idx"
-                                :class="selectedIndex === idx ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300' : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'"
+                                :class="selectedIndex === idx ? 'bg-accent/10 text-accent-content' : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'"
                                 class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-colors">
                             <span class="text-sm font-medium truncate" x-text="item.label"></span>
                             <span class="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 shrink-0" x-text="item.section"></span>

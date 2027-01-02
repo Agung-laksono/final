@@ -14,7 +14,7 @@ Route::get('/', function () {
         return redirect()->route('dashboard');
     }
 
-    return view('welcome');
+    return redirect()->route('login');
 })->name('home');
 
 // Register auth endpoint untuk Pusher private channels (wajib untuk Echo.private())

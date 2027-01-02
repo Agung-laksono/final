@@ -1046,7 +1046,7 @@ new class extends Component {
                         <!-- Progress Bar (Alpine) -->
                         <div x-show="isUploading" class="absolute right-0 -bottom-8 w-[150px]" style="display: none;">
                             <div class="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-1.5">
-                                <div class="bg-indigo-600 h-1.5 rounded-full transition-all duration-150" x-bind:style="`width: ${progress}%`"></div>
+                                <div class="bg-accent h-1.5 rounded-full transition-all duration-150" x-bind:style="`width: ${progress}%`"></div>
                             </div>
                             <div class="text-[10px] text-zinc-500 text-right mt-1 font-medium" 
                                 x-text="progress === 100 ? 'Memproses... mohon tunggu' : `Mengunggah... ${progress}% ` + (fileSize ? `(${fileSize} MB)` : '')">

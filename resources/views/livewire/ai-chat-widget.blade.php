@@ -546,16 +546,16 @@ Gaya Penulisan yang WAJIB dipatuhi:
             display: block;
         }
         #ai-chat-container th {
-            background-color: rgba(99, 102, 241, 0.12);
-            color: #4f46e5;
+            background-color: color-mix(in oklab, var(--color-accent) 12%, transparent);
+            color: var(--color-accent-content);
             font-weight: 700;
             padding: 5px 8px;
             border: 1px solid rgba(228, 228, 231, 0.8);
             text-align: left;
         }
         .dark #ai-chat-container th {
-            background-color: rgba(99, 102, 241, 0.25);
-            color: #818cf8;
+            background-color: color-mix(in oklab, var(--color-accent) 22%, transparent);
+            color: var(--color-accent-content);
             border-color: rgba(63, 63, 70, 0.8);
         }
         #ai-chat-container td {
@@ -584,7 +584,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
         x-transition:leave-start="opacity-100 scale-100"
         x-transition:leave-end="opacity-0 scale-50"
         @click="open = !open; minimized = false; if(open) { scrollBottom(); $dispatch('ai-chat-opened'); }"
-        class="absolute right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:right-6 md:bottom-6 w-10 h-10 lg:w-12 lg:h-12 bg-indigo-500/10 hover:bg-indigo-500/20 dark:bg-indigo-500/20 dark:hover:bg-indigo-500/30 backdrop-blur-md border border-indigo-500/30 rounded-full shadow-lg flex items-center justify-center text-indigo-600 dark:text-indigo-400 transition-colors pointer-events-auto hide-in-floating-mode"
+        class="absolute right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] md:right-6 md:bottom-6 w-10 h-10 lg:w-12 lg:h-12 bg-accent/15 hover:bg-accent/25 backdrop-blur-md border border-accent/30 rounded-full shadow-lg flex items-center justify-center text-accent-content transition-colors pointer-events-auto hide-in-floating-mode"
         title="Tanya AI"
     >
         <flux:icon.sparkles class="w-4 h-4 lg:w-5 lg:h-5" />
@@ -610,7 +610,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
         >
             {{-- Avatar dengan status online --}}
             <div class="relative shrink-0">
-                <div class="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center text-white shadow-sm">
+                <div class="w-8 h-8 rounded-full bg-accent flex items-center justify-center text-[var(--color-accent-foreground)] shadow-sm">
                     <flux:icon.sparkles class="w-4 h-4" />
                 </div>
                 <span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white dark:border-zinc-900 rounded-full"></span>
@@ -625,7 +625,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                     <div class="relative inline-block mt-0.5">
                         <select 
                             wire:model.live="selectedProvider" 
-                            class="text-[10px] font-medium bg-zinc-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 focus:outline-none focus:ring-0 cursor-pointer"
+                            class="text-[10px] font-medium bg-zinc-100 dark:bg-zinc-800 text-accent-content border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 focus:outline-none focus:ring-0 cursor-pointer"
                         >
                             @foreach($configuredProviders as $p)
                                 <option value="{{ $p['name'] }}">{{ $p['name'] }}</option>
@@ -633,7 +633,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                         </select>
                     </div>
                 @else
-                    <a href="{{ route('settings.integrations') }}" class="text-[10px] text-zinc-400 hover:text-indigo-500 font-medium">Set API Key</a>
+                    <a href="{{ route('settings.integrations') }}" class="text-[10px] text-zinc-400 hover:text-accent-content font-medium">Set API Key</a>
                 @endif
             </div>
 
@@ -667,11 +667,11 @@ Gaya Penulisan yang WAJIB dipatuhi:
             >
                 @if(count($messages) === 0)
                     <div class="h-full flex flex-col items-center justify-center text-center pb-2 px-2">
-                        <div class="w-12 h-12 rounded-full bg-indigo-600 flex items-center justify-center text-white shadow-md mb-2">
+                        <div class="w-12 h-12 rounded-full bg-accent flex items-center justify-center text-[var(--color-accent-foreground)] shadow-md mb-2">
                             <flux:icon.sparkles class="w-6 h-6" />
                         </div>
                         <h4 class="font-bold text-xs text-zinc-800 dark:text-zinc-200">ROMLAH AI Asisten ERP</h4>
-                        <p class="text-[11px] text-indigo-500 font-semibold mt-0.5">{{ $selectedProvider ?: 'Multi-AI System' }}</p>
+                        <p class="text-[11px] text-accent-content font-semibold mt-0.5">{{ $selectedProvider ?: 'Multi-AI System' }}</p>
                         
                         <!-- Quick Suggestion Chips (Role-Aware) -->
                         @php
@@ -766,7 +766,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
 
                         {{-- AI avatar (only for AI messages) --}}
                         @if(!$isUser)
-                            <div class="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center text-white shrink-0 mb-0.5 shadow-sm">
+                            <div class="w-6 h-6 rounded-full bg-accent flex items-center justify-center text-[var(--color-accent-foreground)] shrink-0 mb-0.5 shadow-sm">
                                 <flux:icon.sparkles class="w-3 h-3" />
                             </div>
                         @endif
@@ -774,7 +774,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                         {{-- Bubble --}}
                         <div class="relative group max-w-[84%] px-3 py-2 text-[12px] leading-relaxed rounded-2xl
                             {{ $isUser
-                                ? 'bg-indigo-600 text-white rounded-br-md'
+                                ? 'bg-accent text-[var(--color-accent-foreground)] rounded-br-md'
                                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 rounded-bl-md prose prose-sm dark:prose-invert max-w-none prose-p:mb-2 prose-p:leading-relaxed prose-ul:my-1.5 prose-li:my-0.5'
                             }}">
                             @if($isUser)
@@ -861,7 +861,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                 {{-- Typing indicator --}}
                 @if($isTyping)
                     <div wire:key="typing" class="flex justify-start items-end gap-1.5">
-                        <div class="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center text-white shrink-0 mb-0.5 shadow-sm">
+                        <div class="w-6 h-6 rounded-full bg-accent flex items-center justify-center text-[var(--color-accent-foreground)] shrink-0 mb-0.5 shadow-sm">
                             <flux:icon.sparkles class="w-3 h-3" />
                         </div>
                         <div class="bg-zinc-100 dark:bg-zinc-800 rounded-2xl rounded-bl-md px-3.5 py-2.5 flex gap-1 items-center">
@@ -883,7 +883,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer scale-[0.75] origin-right">
                         <input type="checkbox" wire:model.live="useRag" class="sr-only peer">
-                        <div class="w-9 h-5 bg-zinc-200 hover:bg-zinc-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-[100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-zinc-600 peer-checked:bg-indigo-600 transition-colors"></div>
+                        <div class="w-9 h-5 bg-zinc-200 hover:bg-zinc-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-[100%] peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-zinc-600 peer-checked:bg-accent transition-colors"></div>
                     </label>
                 </div>
 
@@ -894,7 +894,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                         type="button"
                         @click="toggleVoiceInput()"
                         class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center transition-all border border-zinc-200 dark:border-zinc-700"
-                        :class="speechListening ? 'bg-rose-500 text-white animate-pulse border-rose-600' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400'"
+                        :class="speechListening ? 'bg-rose-500 text-white animate-pulse border-rose-600' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-accent-content'"
                         :title="speechListening ? 'Sedang Mendengarkan Suara...' : 'Ketik Menggunakan Suara'"
                     >
                         <flux:icon.microphone class="w-4 h-4" />
@@ -935,7 +935,7 @@ Gaya Penulisan yang WAJIB dipatuhi:
                         :type="$wire.isTyping ? 'button' : 'submit'"
                         @click="if ($wire.isTyping) { $wire.stopAiResponse(); }"
                         class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center transition-all shadow-sm disabled:opacity-40"
-                        :class="$wire.isTyping ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse' : 'bg-indigo-600 hover:bg-indigo-700 text-white'"
+                        :class="$wire.isTyping ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse' : 'bg-accent hover:bg-accent-hover text-[var(--color-accent-foreground)]'"
                         :disabled="!$wire.isTyping && $wire.newMessage.trim() === ''"
                         :title="$wire.isTyping ? 'Hentikan Proses AI' : 'Kirim Pesan'"
                     >

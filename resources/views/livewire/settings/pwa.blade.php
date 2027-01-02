@@ -13,8 +13,12 @@ new class extends Component {
     public string $app_description = '';
     public string $theme_color_light = '#ffffff';
     public string $theme_color_dark = '#18181b';
+    public string $app_accent_color = 'sky';
+    public string $login_accent_color = 'app';
     public $app_icon = null;
     public ?string $currentIcon = null;
+    public $login_banner = null;
+    public ?string $currentLoginBanner = null;
     public bool $seo_allow_indexing = false;
     public bool $seo_block_ai_crawlers = true;
 
@@ -25,7 +29,10 @@ new class extends Component {
         $this->app_description       = Setting::where('key', 'pwa_description')->value('value') ?? 'Sistem Manajemen Inventaris';
         $this->theme_color_light     = Setting::where('key', 'pwa_theme_color_light')->value('value') ?? '#ffffff';
         $this->theme_color_dark      = Setting::where('key', 'pwa_theme_color_dark')->value('value') ?? '#18181b';
+        $this->app_accent_color      = Setting::where('key', 'app_accent_color')->value('value') ?? 'sky';
+        $this->login_accent_color    = Setting::where('key', 'login_accent_color')->value('value') ?? 'app';
         $this->currentIcon           = Setting::where('key', 'pwa_icon')->value('value');
+        $this->currentLoginBanner    = Setting::where('key', 'login_banner')->value('value');
         $this->seo_allow_indexing    = (bool) (Setting::where('key', 'seo_allow_indexing')->value('value') ?? false);
         $this->seo_block_ai_crawlers = (bool) (Setting::where('key', 'seo_block_ai_crawlers')->value('value') ?? true);
     }
@@ -38,7 +45,10 @@ new class extends Component {
             'app_description'   => 'nullable|string|max:200',
             'theme_color_light' => 'required|string|max:20',
             'theme_color_dark'  => 'required|string|max:20',
+            'app_accent_color'  => 'required|string|max:30',
+            'login_accent_color'=> 'required|string|max:30',
             'app_icon'          => 'nullable',
+            'login_banner'      => 'nullable',
         ]);
 
         Setting::updateOrCreate(['key' => 'pwa_name'],              ['value' => $this->app_name]);
@@ -46,6 +56,8 @@ new class extends Component {
         Setting::updateOrCreate(['key' => 'pwa_description'],       ['value' => $this->app_description]);
         Setting::updateOrCreate(['key' => 'pwa_theme_color_light'], ['value' => $this->theme_color_light]);
         Setting::updateOrCreate(['key' => 'pwa_theme_color_dark'],  ['value' => $this->theme_color_dark]);
+        Setting::updateOrCreate(['key' => 'app_accent_color'],      ['value' => $this->app_accent_color]);
+        Setting::updateOrCreate(['key' => 'login_accent_color'],    ['value' => $this->login_accent_color]);
         Setting::updateOrCreate(['key' => 'seo_allow_indexing'],    ['value' => $this->seo_allow_indexing ? '1' : '0']);
         Setting::updateOrCreate(['key' => 'seo_block_ai_crawlers'], ['value' => $this->seo_block_ai_crawlers ? '1' : '0']);
 
@@ -87,8 +99,27 @@ new class extends Component {
             }
         }
 
+        // Handle login banner upload (base64 from image-cropper)
+        if ($this->login_banner && is_string($this->login_banner) && str_starts_with($this->login_banner, 'data:image')) {
+            if ($this->currentLoginBanner) {
+                Storage::disk('public')->delete($this->currentLoginBanner);
+            }
+
+            $base64Banner = substr($this->login_banner, strpos($this->login_banner, ',') + 1);
+            $bannerData   = base64_decode($base64Banner);
+            $bannerFile   = 'pwa/login_banner_' . uniqid() . '.webp';
+            Storage::disk('public')->put($bannerFile, $bannerData);
+
+            Setting::updateOrCreate(['key' => 'login_banner'], ['value' => $bannerFile]);
+            $this->currentLoginBanner = $bannerFile;
+            $this->login_banner = null;
+        }
+
         \Illuminate\Support\Facades\Cache::forget('setting_pwa_theme_colors');
+        \Illuminate\Support\Facades\Cache::forget('setting_app_accent_color');
+        \Illuminate\Support\Facades\Cache::forget('setting_login_accent_color');
         \Illuminate\Support\Facades\Cache::forget('setting_pwa_icon');
+        \Illuminate\Support\Facades\Cache::forget('setting_login_banner');
         \Illuminate\Support\Facades\Cache::forget('setting_pwa_name');
         \Illuminate\Support\Facades\Cache::forget('setting_seo_allow_indexing');
         \Illuminate\Support\Facades\Cache::forget('setting_seo_block_ai_crawlers');
@@ -96,6 +127,42 @@ new class extends Component {
         $this->syncRobotsTxt();
 
         \Flux::toast('Pengaturan aplikasi & SEO berhasil disimpan.', variant: 'success');
+        $this->js('setTimeout(() => window.top.location.reload(), 350)');
+    }
+
+    public function resetThemeSettings(): void
+    {
+        $this->app_accent_color   = 'sky';
+        $this->login_accent_color = 'app';
+        $this->theme_color_light  = '#ffffff';
+        $this->theme_color_dark   = '#18181b';
+
+        Setting::updateOrCreate(['key' => 'app_accent_color'],      ['value' => 'sky']);
+        Setting::updateOrCreate(['key' => 'login_accent_color'],    ['value' => 'app']);
+        Setting::updateOrCreate(['key' => 'pwa_theme_color_light'], ['value' => '#ffffff']);
+        Setting::updateOrCreate(['key' => 'pwa_theme_color_dark'],  ['value' => '#18181b']);
+
+        \Illuminate\Support\Facades\Cookie::queue(\Illuminate\Support\Facades\Cookie::forget('user_accent_color'));
+        \Illuminate\Support\Facades\Cache::forget('setting_pwa_theme_colors');
+        \Illuminate\Support\Facades\Cache::forget('setting_app_accent_color');
+        \Illuminate\Support\Facades\Cache::forget('setting_login_accent_color');
+
+        \Flux::toast('Tema sistem & login berhasil dikembalikan ke default.', variant: 'success');
+        $this->js('setTimeout(() => window.top.location.reload(), 350)');
+    }
+
+    public function removeLoginBanner(): void
+    {
+        if ($this->currentLoginBanner) {
+            Storage::disk('public')->delete($this->currentLoginBanner);
+        }
+
+        Setting::where('key', 'login_banner')->delete();
+        \Illuminate\Support\Facades\Cache::forget('setting_login_banner');
+        $this->currentLoginBanner = null;
+        $this->login_banner = null;
+
+        \Flux::toast('Banner halaman login dikembalikan ke default.', variant: 'success');
     }
 
     public function syncRobotsTxt(): void
@@ -249,6 +316,104 @@ new class extends Component {
                     </div>
                 </div>
                 <p class="text-[11px] text-zinc-400 mt-2">Menyesuaikan dengan pengaturan dark mode pada sistem operasi HP.</p>
+            </div>
+        </div>
+
+        {{-- Gambar Header Halaman Login --}}
+        <div class="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/80 rounded-2xl p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <flux:heading size="lg">Gambar Header Halaman Login</flux:heading>
+                    <flux:subheading>
+                        Opsional. Mengganti pola gelombang merah di bagian atas halaman login dengan foto atau banner pilihan Anda.
+                    </flux:subheading>
+                </div>
+                @if($currentLoginBanner)
+                    <flux:button type="button" wire:click="removeLoginBanner" wire:confirm="Kembalikan header login ke pola default?" variant="ghost" size="sm" icon="trash" class="text-rose-500 shrink-0">
+                        Hapus Banner
+                    </flux:button>
+                @endif
+            </div>
+
+            <div class="max-w-sm">
+                <x-image-cropper
+                    id="login-banner-cropper"
+                    wire:model="login_banner"
+                    :image="$currentLoginBanner"
+                    label="Unggah Banner Login"
+                    accept="image/*"
+                />
+            </div>
+        </div>
+
+        {{-- Warna Aksen Global & Halaman Login --}}
+        <div class="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/80 rounded-2xl p-5 space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <flux:heading size="lg">Palet Warna Aksen Sistem &amp; Login</flux:heading>
+                    <flux:subheading>
+                        Atur warna utama tombol dan aksen aktif secara global untuk semua pengguna, serta warna tema halaman login.
+                    </flux:subheading>
+                </div>
+                <flux:button
+                    type="button"
+                    wire:click="resetThemeSettings"
+                    wire:confirm="Kembalikan warna tema aplikasi, bar status, dan halaman login ke default sistem?"
+                    variant="outline"
+                    size="sm"
+                    icon="arrow-path"
+                    class="shrink-0"
+                >
+                    Reset Tema Default
+                </flux:button>
+            </div>
+
+            <div class="space-y-2">
+                <flux:label>Warna Aksen Utama Aplikasi (Default Global)</flux:label>
+                <div class="flex flex-wrap items-center gap-2">
+                    @foreach(\App\Services\ThemeService::presets() as $pKey => $preset)
+                        <button
+                            type="button"
+                            wire:click="$set('app_accent_color', '{{ $pKey }}')"
+                            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all {{ $app_accent_color === $pKey ? 'border-accent ring-1 ring-accent bg-accent/10 text-accent-content shadow-xs' : 'border-zinc-200 dark:border-zinc-700 bg-white/60 dark:bg-zinc-900/40' }}"
+                        >
+                            <span class="w-3.5 h-3.5 rounded-full ring-1 ring-black/10" style="background-color: {{ $preset['swatch'] }};"></span>
+                            <span>{{ $preset['label'] }}</span>
+                        </button>
+                    @endforeach
+                    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                        <input type="color" wire:model.live="app_accent_color" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" />
+                        <span class="text-xs font-mono text-zinc-500">{{ $app_accent_color }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-2">
+                <flux:label>Warna Tema Halaman Login</flux:label>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        wire:click="$set('login_accent_color', 'app')"
+                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all {{ $login_accent_color === 'app' ? 'border-accent ring-1 ring-accent bg-accent/10 text-accent-content shadow-xs' : 'border-zinc-200 dark:border-zinc-700 bg-white/60 dark:bg-zinc-900/40' }}"
+                    >
+                        <span class="w-3.5 h-3.5 rounded-full ring-1 ring-black/10 bg-accent"></span>
+                        <span>Ikuti Tema Aplikasi (Default)</span>
+                    </button>
+                    @foreach(\App\Services\ThemeService::presets() as $pKey => $preset)
+                        <button
+                            type="button"
+                            wire:click="$set('login_accent_color', '{{ $pKey }}')"
+                            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all {{ $login_accent_color === $pKey ? 'border-accent ring-1 ring-accent bg-accent/10 text-accent-content shadow-xs' : 'border-zinc-200 dark:border-zinc-700 bg-white/60 dark:bg-zinc-900/40' }}"
+                        >
+                            <span class="w-3.5 h-3.5 rounded-full ring-1 ring-black/10" style="background-color: {{ $preset['swatch'] }};"></span>
+                            <span>{{ $preset['label'] }}</span>
+                        </button>
+                    @endforeach
+                    <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                        <input type="color" wire:model.live="login_accent_color" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" />
+                        <span class="text-xs font-mono text-zinc-500">{{ $login_accent_color }}</span>
+                    </div>
+                </div>
             </div>
         </div>
 

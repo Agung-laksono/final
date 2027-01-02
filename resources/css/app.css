@@ -28,6 +28,7 @@
     --color-zinc-950: var(--color-slate-950);
 
     --color-accent: var(--color-sky-600);
+    --color-accent-hover: var(--color-sky-700);
     --color-accent-content: var(--color-sky-600);
     --color-accent-foreground: var(--color-white);
 }
@@ -35,6 +36,7 @@
 @layer theme {
     .dark {
         --color-accent: var(--color-sky-600);
+        --color-accent-hover: var(--color-sky-500);
         --color-accent-content: var(--color-sky-400);
         --color-accent-foreground: var(--color-white);
     }
