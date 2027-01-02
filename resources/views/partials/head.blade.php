@@ -33,16 +33,6 @@
     $appIconUrl = $pwaIconPath ? asset('storage/' . $pwaIconPath) : null;
 @endphp
 
-@if($appIconUrl)
-    <link rel="icon" href="{{ $appIconUrl }}">
-@else
-    <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-@endif
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-
-<!-- PWA Meta Tags -->
-<link rel="manifest" href="{{ route('pwa.manifest') }}" crossorigin="use-credentials">
 @php
     $themeColors = \Illuminate\Support\Facades\Cache::rememberForever('setting_pwa_theme_colors', function () {
         if (!\Illuminate\Support\Facades\Schema::hasTable('settings')) return ['light' => '#ffffff', 'dark' => '#18181b'];
@@ -51,7 +41,19 @@
             'dark'  => \App\Models\Setting::where('key', 'pwa_theme_color_dark')->value('value') ?? '#18181b'
         ];
     });
+    $appleTouchIconUrl = \App\Services\PwaIconService::appleTouchIconUrl($pwaIconPath, $themeColors['light']);
 @endphp
+
+@if($appIconUrl)
+    <link rel="icon" href="{{ $appIconUrl }}">
+@else
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+@endif
+<link rel="apple-touch-icon" sizes="180x180" href="{{ $appleTouchIconUrl }}">
+
+<!-- PWA Meta Tags -->
+<link rel="manifest" href="{{ route('pwa.manifest') }}" crossorigin="use-credentials">
 <meta name="theme-color" id="meta-theme-color" content="{{ $themeColors['light'] }}">
 <script>
     (function() {

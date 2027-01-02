@@ -81,6 +81,11 @@ new class extends Component {
             );
             \App\Services\PwaIconService::generateAppleTouchIcon(
                 $imageData,
+                Storage::disk('public')->path('pwa/apple-touch-icon.png'),
+                $this->theme_color_light
+            );
+            \App\Services\PwaIconService::generateAppleTouchIcon(
+                $imageData,
                 public_path('apple-touch-icon.png'),
                 $this->theme_color_light
             );
@@ -94,6 +99,16 @@ new class extends Component {
                 \App\Services\PwaIconService::generatePngSet(
                     $existingData,
                     Storage::disk('public')->path('pwa'),
+                    $this->theme_color_light
+                );
+                \App\Services\PwaIconService::generateAppleTouchIcon(
+                    $existingData,
+                    Storage::disk('public')->path('pwa/apple-touch-icon.png'),
+                    $this->theme_color_light
+                );
+                \App\Services\PwaIconService::generateAppleTouchIcon(
+                    $existingData,
+                    public_path('apple-touch-icon.png'),
                     $this->theme_color_light
                 );
             }

@@ -104,6 +104,37 @@ class PwaIconService
     }
 
     /**
+     * Resolve versioned iOS apple-touch-icon URL, generating it on demand if missing.
+     */
+    public static function appleTouchIconUrl(?string $pwaIconPath, string $backgroundColor = '#ffffff'): string
+    {
+        $disk = Storage::disk('public');
+
+        if ($pwaIconPath && $disk->exists($pwaIconPath)) {
+            $storageApplePath = 'pwa/apple-touch-icon.png';
+
+            if (! $disk->exists($storageApplePath)) {
+                $binary = $disk->get($pwaIconPath);
+                if ($binary) {
+                    self::generateAppleTouchIcon($binary, $disk->path($storageApplePath), $backgroundColor);
+                    @copy($disk->path($storageApplePath), public_path('apple-touch-icon.png'));
+                }
+            }
+
+            if ($disk->exists($storageApplePath)) {
+                $v = @filemtime($disk->path($storageApplePath)) ?: time();
+
+                return asset('storage/' . $storageApplePath) . '?v=' . $v;
+            }
+        }
+
+        $rootApple = public_path('apple-touch-icon.png');
+        $v = file_exists($rootApple) ? (@filemtime($rootApple) ?: time()) : time();
+
+        return asset('apple-touch-icon.png') . '?v=' . $v;
+    }
+
+    /**
      * Resolve manifest icon entries (custom uploaded icons or default static icons).
      *
      * @return array<int, array{src: string, sizes: string, type: string, purpose: string}>
